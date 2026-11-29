@@ -1,0 +1,57 @@
+/**
+ * One CSV bulk upload. Rows are parsed and checked on upload (VALIDATED,
+ * a preview for the dealer); confirming queues the inventory-import job,
+ * which creates one DRAFT listing per valid row.
+ */
+model InventoryImport {
+  id String @id @default(uuid())
+
+  dealerId String
+
+  createdById String
+
+  vehicleTypeId String
+
+  fileName String
+
+  status InventoryImportStatus @default(VALIDATED)
+
+  totalRows Int @default(0)
+
+  // rows that passed validation on upload
+  validCount Int @default(0)
+
+  createdCount Int @default(0)
+
+  failedCount Int @default(0)
+
+  // valid rows, normalised: IInventoryImportRow[]
+  rows Json @default("[]")
+
+  // [{ row, field, message }]: upload problems plus rows that failed in the job
+  rowErrors Json @default("[]")
+
+  // [{ row, message }]: e.g. an image URL that could not be fetched
+  rowWarnings Json @default("[]")
+
+  // ids of the draft listings the job created
+  createdListingIds String[] @default([])
+
+  startedAt DateTime?
+
+  finishedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  dealer Dealer @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  vehicleType VehicleType @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+
+  @@index([dealerId, createdAt])
+  @@index([status])
+  @@map("inventory_imports")
+}

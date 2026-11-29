@@ -33,3 +33,37 @@ export const upload = multer({
     cb(null, true);
   },
 });
+
+// ============================================
+// CSV (dealer inventory import)
+// ============================================
+
+export const CSV_MAX_SIZE_BYTES = 1024 * 1024;
+
+// browsers and spreadsheet apps send CSV under several types
+const CSV_MIME_TYPES = [
+  "text/csv",
+  "application/csv",
+  "text/plain",
+  "application/vnd.ms-excel",
+];
+
+export const uploadCsv = multer({
+  storage: storage,
+  limits: { fileSize: CSV_MAX_SIZE_BYTES, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const isCsvName = file.originalname.toLowerCase().endsWith(".csv");
+
+    if (!isCsvName || !CSV_MIME_TYPES.includes(file.mimetype)) {
+      cb(
+        new AppError(
+          httpStatus.UNSUPPORTED_MEDIA_TYPE,
+          "Upload a .csv file (save the spreadsheet as CSV UTF-8)",
+        ),
+      );
+      return;
+    }
+
+    cb(null, true);
+  },
+});

@@ -1,11 +1,10 @@
 import { z } from "zod";
+import { NotificationCategory } from "../../../generated/prisma/enums";
 
-const category = z.enum(
-  ["MESSAGES", "LISTINGS", "PRICE_ALERTS", "REVIEWS", "ACCOUNT"],
-  {
-    message: "Invalid notification category",
-  },
-);
+// every category from the Prisma enum, so a new category is never rejected
+const category = z.enum(NotificationCategory, {
+  message: "Invalid notification category",
+});
 
 export const UpdatePreferencesZodSchema = z.object({
   preferences: z

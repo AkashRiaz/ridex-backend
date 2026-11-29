@@ -15,6 +15,8 @@ export const QUEUE_NAMES = {
   scheduled: "scheduled",
   // saved-search alert matching for new and price-dropped listings
   savedSearch: "saved-search",
+  // dealer CSV bulk uploads: one draft listing per row
+  inventoryImport: "inventory-import",
 } as const;
 
 type TQueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

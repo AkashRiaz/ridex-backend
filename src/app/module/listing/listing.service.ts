@@ -12,7 +12,13 @@ import { config } from "../../config";
 import { appEvents } from "../../events/appEvents";
 import { findDistrict, isInsideBangladesh } from "../../helper/bdLocations";
 import { validateSpecs } from "../../helper/buildDynamicSpecSchema";
+import {
+  isDealerManagerOf,
+  resolveActingSellerId,
+} from "../../helper/dealerContext";
 import { isUuid } from "../../helper/isUuid";
+import { assertListingQuota } from "../../helper/billingContext";
+import { isBoostedAt } from "../boost/boost.utils";
 import {
   sellerSummarySelect,
   toSellerBadges,
@@ -108,6 +114,10 @@ export const toListingCard = (
     listing.specs as TSpecs,
   ),
   viewsCount: listing.viewsCount,
+  // paid FEATURED boost running ("Featured" badge)
+  isFeatured: isBoostedAt(listing.featuredUntil),
+  // set to true only on the sponsored slots of a search page
+  isSponsored: false,
   approvedAt: listing.approvedAt,
   submittedAt: listing.submittedAt,
   rejectionReason: listing.rejectionReason,
@@ -139,6 +149,15 @@ const detailInclude = {
       division: true,
       district: true,
       createdAt: true,
+      // dealer sellers link to their storefront
+      dealer: {
+        select: {
+          slug: true,
+          businessName: true,
+          logoUrl: true,
+          isActive: true,
+        },
+      },
     },
   },
   brand: { select: { id: true, name: true, slug: true, logoUrl: true } },
@@ -158,6 +177,7 @@ const toListingDetail = (listing: TListingDetailRow) => {
   return {
     ...rest,
     price: Number(listing.price),
+    isFeatured: isBoostedAt(listing.featuredUntil),
     latitude: toNumber(listing.latitude),
     longitude: toNumber(listing.longitude),
     vehicleType: {
@@ -177,6 +197,15 @@ const toListingDetail = (listing: TListingDetailRow) => {
       ratingAverage: Math.round(listing.seller.ratingAverage * 10) / 10,
       ratingCount: listing.seller.ratingCount,
       badges: toSellerBadges(listing.seller),
+      storefront:
+        listing.seller.dealer?.isActive &&
+        listing.seller.status === UserStatus.ACTIVE
+          ? {
+              slug: listing.seller.dealer.slug,
+              businessName: listing.seller.dealer.businessName,
+              logoUrl: listing.seller.dealer.logoUrl,
+            }
+          : null,
     },
   };
 };
@@ -348,8 +377,9 @@ const createListingDraft = async (
   requestUser: RequestUser,
   payload: ICreateListingDraftPayload,
 ) => {
+  // a dealer manager creates the draft for the dealer owner
   const seller = await prisma.user.findUniqueOrThrow({
-    where: { id: requestUser.userId },
+    where: { id: await resolveActingSellerId(requestUser) },
   });
 
   if (seller.status !== UserStatus.ACTIVE) {
@@ -418,7 +448,7 @@ const updateListing = async (
 ) => {
   const listing = await findListingOrThrow(id);
 
-  assertListingOwner(listing, requestUser.userId);
+  assertListingOwner(listing, await resolveActingSellerId(requestUser));
 
   if (!EDITABLE_STATUSES.includes(listing.status)) {
     throw new AppError(httpStatus.CONFLICT, "Sold listings cannot be edited");
@@ -591,7 +621,7 @@ const addListingImages = async (
 ) => {
   const listing = await findListingOrThrow(id);
 
-  assertListingOwner(listing, requestUser.userId);
+  assertListingOwner(listing, await resolveActingSellerId(requestUser));
 
   if (!EDITABLE_STATUSES.includes(listing.status)) {
     throw new AppError(httpStatus.CONFLICT, "Sold listings cannot be edited");
@@ -689,7 +719,7 @@ const reorderListingImages = async (
 ) => {
   const listing = await findListingOrThrow(id);
 
-  assertListingOwner(listing, requestUser.userId);
+  assertListingOwner(listing, await resolveActingSellerId(requestUser));
 
   const images = await prisma.listingImage.findMany({
     where: { listingId: id },
@@ -739,7 +769,7 @@ const deleteListingImage = async (
 ) => {
   const listing = await findListingOrThrow(id);
 
-  assertListingOwner(listing, requestUser.userId);
+  assertListingOwner(listing, await resolveActingSellerId(requestUser));
 
   const images = await prisma.listingImage.findMany({
     where: { listingId: id },
@@ -785,7 +815,7 @@ const deleteListingImage = async (
 const submitListing = async (requestUser: RequestUser, id: string) => {
   const listing = await findListingOrThrow(id);
 
-  assertListingOwner(listing, requestUser.userId);
+  assertListingOwner(listing, await resolveActingSellerId(requestUser));
   assertTransition(listing.status, ListingStatus.PENDING);
 
   const [vehicleType, imageCount] = await Promise.all([
@@ -808,13 +838,18 @@ const submitListing = async (requestUser: RequestUser, id: string) => {
     );
   }
 
-  const updated = await prisma.listing.update({
-    where: { id },
-    data: {
-      status: ListingStatus.PENDING,
-      submittedAt: new Date(),
-      rejectionReason: null,
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    // the plan's active-listing limit (PENDING + APPROVED)
+    await assertListingQuota(tx, listing.sellerId, id);
+
+    return tx.listing.update({
+      where: { id },
+      data: {
+        status: ListingStatus.PENDING,
+        submittedAt: new Date(),
+        rejectionReason: null,
+      },
+    });
   });
 
   appEvents.emit("listing.submitted", listingRef(updated));
@@ -890,7 +925,7 @@ const updateListingStatus = async (
 const markListingSold = async (requestUser: RequestUser, id: string) => {
   const listing = await findListingOrThrow(id);
 
-  assertListingOwner(listing, requestUser.userId);
+  assertListingOwner(listing, await resolveActingSellerId(requestUser));
   assertTransition(listing.status, ListingStatus.SOLD);
 
   const updated = await prisma.listing.update({
@@ -906,7 +941,7 @@ const markListingSold = async (requestUser: RequestUser, id: string) => {
 const renewListing = async (requestUser: RequestUser, id: string) => {
   const listing = await findListingOrThrow(id);
 
-  assertListingOwner(listing, requestUser.userId);
+  assertListingOwner(listing, await resolveActingSellerId(requestUser));
 
   if (listing.status !== ListingStatus.EXPIRED) {
     throw new AppError(
@@ -915,9 +950,13 @@ const renewListing = async (requestUser: RequestUser, id: string) => {
     );
   }
 
-  await prisma.listing.update({
-    where: { id },
-    data: { status: ListingStatus.APPROVED, expiresAt: expiryDate() },
+  await prisma.$transaction(async (tx) => {
+    await assertListingQuota(tx, listing.sellerId, id);
+
+    await tx.listing.update({
+      where: { id },
+      data: { status: ListingStatus.APPROVED, expiresAt: expiryDate() },
+    });
   });
 
   return getDetail(id);
@@ -934,7 +973,7 @@ const deleteListing = async (
     requestUser.role === Role.ADMIN || requestUser.role === Role.SUPER_ADMIN;
 
   if (!isAdmin) {
-    assertListingOwner(listing, requestUser.userId);
+    assertListingOwner(listing, await resolveActingSellerId(requestUser));
   }
 
   await prisma.$transaction(async (tx) => {
@@ -967,7 +1006,9 @@ const deleteListing = async (
 // Reads
 // ============================================
 
-const getMyListings = async (userId: string, query: IQuery) => {
+const getMyListings = async (requestUser: RequestUser, query: IQuery) => {
+  // dealer managers see the dealer owner's listings
+  const userId = await resolveActingSellerId(requestUser);
   const { page, limit, skip } = queryBuilder.buildPagination(query, 12);
 
   const andConditions: ListingWhereInput[] = [
@@ -1114,7 +1155,11 @@ const getListingByIdOrSlug = async (
   });
 
   const isOwner = Boolean(
-    viewer && listing && listing.sellerId === viewer.userId,
+    viewer &&
+      listing &&
+      (listing.sellerId === viewer.userId ||
+        (viewer.role === Role.DEALER_STAFF &&
+          (await isDealerManagerOf(viewer.userId, listing.sellerId)))),
   );
   const canSeeUnpublished = isOwner || isStaff(viewer?.role);
 

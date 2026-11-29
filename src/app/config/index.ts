@@ -197,6 +197,80 @@ export const config = {
   ),
 
   // ============================================
+  // Dealers & leads
+  // ============================================
+
+  // staff accounts (active or not) a dealer can have
+  dealer_max_staff: Number(process.env.DEALER_MAX_STAFF || 10),
+  // data rows per CSV inventory upload
+  inventory_import_max_rows: Number(
+    process.env.INVENTORY_IMPORT_MAX_ROWS || 500,
+  ),
+
+  // ============================================
+  // Billing: plans, boosts, invoices, coupons, referrals
+  // ============================================
+
+  // VAT added on top of (subtotal - discount); 0 = none
+  vat_percent: Number(process.env.VAT_PERCENT || 0),
+  // an unpaid invoice is cancelled (and its coupon released) after this many hours
+  invoice_expiry_hours: Number(process.env.INVOICE_EXPIRY_HOURS || 24),
+  // unpaid invoices a user can hold at once
+  invoice_max_open: Number(process.env.INVOICE_MAX_OPEN || 5),
+  // a boost applied from plan credits runs this many days
+  boost_credit_days: Number(process.env.BOOST_CREDIT_DAYS || 7),
+  // boosts of one type can be queued at most this many days ahead
+  boost_max_days_ahead: Number(process.env.BOOST_MAX_DAYS_AHEAD || 90),
+  // sponsored (top-of-search) listings shown above page 1 of the results
+  sponsored_search_slots: Number(process.env.SPONSORED_SEARCH_SLOTS || 3),
+  // renewal reminder this many days before a plan ends
+  subscription_reminder_days: Number(
+    process.env.SUBSCRIPTION_REMINDER_DAYS || 3,
+  ),
+  // fixed coupon the referrer earns when a referred user first pays
+  referral_reward_amount: Number(process.env.REFERRAL_REWARD_AMOUNT || 200),
+  // percent off the referred user's first purchase
+  referral_welcome_percent: Number(process.env.REFERRAL_WELCOME_PERCENT || 10),
+  // referral coupons stay valid this many days
+  referral_coupon_days: Number(process.env.REFERRAL_COUPON_DAYS || 90),
+  // rewards one referrer can earn per 30 days (more referrals still count, unrewarded)
+  referral_max_rewards_per_month: Number(
+    process.env.REFERRAL_MAX_REWARDS_PER_MONTH || 10,
+  ),
+
+  // ============================================
+  // Payments (gateway adapters)
+  // ============================================
+
+  // enabled gateways, comma separated: bkash,sslcommerz,mock (mock is ignored in production)
+  payment_gateways: (process.env.PAYMENT_GATEWAYS || "mock")
+    .split(",")
+    .map((gateway) => gateway.trim().toLowerCase())
+    .filter(Boolean),
+  // a checkout not finished within this many minutes is re-checked with the gateway
+  payment_pending_timeout_minutes: Number(
+    process.env.PAYMENT_PENDING_TIMEOUT_MINUTES || 30,
+  ),
+  bkash_base_url: process.env.BKASH_BASE_URL || "",
+  bkash_app_key: process.env.BKASH_APP_KEY || "",
+  bkash_app_secret: process.env.BKASH_APP_SECRET || "",
+  bkash_username: process.env.BKASH_USERNAME || "",
+  bkash_password: process.env.BKASH_PASSWORD || "",
+  // API base the bKash callback hangs off (same as the reference): <base>/payments/bkash/callback
+  bkash_callback_url: (
+    process.env.BKASH_CALLBACK_URL ||
+    `${process.env.BACKEND_URL || "http://localhost:5000"}/api/v1`
+  ).replace(/\/+$/, ""),
+  // bKash v2 base for refunds (e.g. https://tokenized.sandbox.bka.sh/v2); empty = the v1.2 refund API
+  bkash_refund_url: (process.env.BKASH_REFUND_URL || "").replace(/\/+$/, ""),
+  sslcommerz_store_id: process.env.SSLCOMMERZ_STORE_ID || "",
+  sslcommerz_store_password: process.env.SSLCOMMERZ_STORE_PASSWORD || "",
+  sslcommerz_is_live: process.env.SSLCOMMERZ_IS_LIVE === "true",
+  // HMAC secret for POST /payments/webhooks/mock (x-mock-signature header)
+  mock_payment_webhook_secret:
+    process.env.MOCK_PAYMENT_WEBHOOK_SECRET || "mock-webhook-secret",
+
+  // ============================================
   // Notifications
   // ============================================
 

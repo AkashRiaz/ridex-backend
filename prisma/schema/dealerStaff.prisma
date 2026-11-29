@@ -1,0 +1,29 @@
+/**
+ * A DEALER_STAFF account working for one dealer.
+ * Removing a staff member deactivates the account (User.status INACTIVE).
+ */
+model DealerStaff {
+  id String @id @default(uuid())
+
+  dealerId String
+
+  // a staff account belongs to exactly one dealer
+  userId String @unique
+
+  staffRole DealerStaffRole @default(SALES)
+
+  isActive Boolean @default(true)
+
+  createdById String?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  dealer Dealer @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  user User @relation("StaffMembership", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([dealerId, isActive])
+  @@map("dealer_staff")
+}

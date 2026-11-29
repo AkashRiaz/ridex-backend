@@ -1,0 +1,28 @@
+model BoostPackage {
+  id String @id @default(uuid())
+
+  name String
+
+  description String @default("")
+
+  type BoostType
+
+  durationDays Int
+
+  price Decimal @db.Decimal(12, 2)
+
+  isActive Boolean @default(true)
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  boosts ListingBoost[]
+
+  invoices Invoice[]
+
+  @@index([type, isActive])
+  @@map("boost_packages")
+}

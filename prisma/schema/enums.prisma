@@ -41,6 +41,7 @@ enum AuditAction {
   PUBLISH
   CANCEL
   PAYMENT
+  REFUND
 }
 
 enum ListingStatus {
@@ -124,6 +125,12 @@ enum NotificationCategory {
   TEST_RIDES
   // financing requests (buyer) and new loan leads (admins)
   FINANCING
+  // new listings from dealers the user follows
+  FOLLOWING
+  // dealer CRM: new, assigned and due leads
+  LEADS
+  // payments, invoices, plans, boosts and referral rewards
+  BILLING
 }
 
 enum NotificationType {
@@ -159,6 +166,29 @@ enum NotificationType {
   LOAN_LEAD_SUBMITTED
   // to the buyer: their financing request moved on
   LOAN_LEAD_UPDATED
+  // to followers: a dealer they follow has a new live listing
+  DEALER_NEW_LISTING
+  // to the dealer and managers: a new inquiry in the pipeline
+  LEAD_CREATED
+  // to a staff member: a lead was assigned to them
+  LEAD_ASSIGNED
+  // to the assignee (or the dealer): a follow-up is due
+  LEAD_FOLLOW_UP_DUE
+  // to whoever started it: a CSV inventory import finished
+  INVENTORY_IMPORT_FINISHED
+  // billing (Phase 2 · Part 5)
+  PAYMENT_SUCCEEDED
+  PAYMENT_FAILED
+  PAYMENT_REFUNDED
+  // to admins: money arrived that could not be applied (refund review)
+  PAYMENT_NEEDS_REVIEW
+  SUBSCRIPTION_ACTIVATED
+  SUBSCRIPTION_EXPIRING
+  SUBSCRIPTION_EXPIRED
+  BOOST_ACTIVATED
+  BOOST_EXPIRING
+  BOOST_EXPIRED
+  REFERRAL_REWARDED
   SYSTEM
 }
 
@@ -216,4 +246,180 @@ enum EmploymentType {
   BUSINESS
   STUDENT
   OTHER
+}
+
+enum DealerStaffRole {
+  // inventory, CSV imports and every lead
+  MANAGER
+  // their own leads, read-only inventory
+  SALES
+}
+
+enum InventoryImportStatus {
+  // parsed and checked, waiting for the dealer to confirm
+  VALIDATED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum LeadSource {
+  CHAT
+  OFFER
+  TEST_RIDE
+  PHONE
+  WALK_IN
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  TEST_RIDE
+  SOLD
+  LOST
+}
+
+enum LeadActivityType {
+  NOTE
+  CALL
+  STATUS_CHANGE
+  ASSIGNED
+  FOLLOW_UP_SET
+  // written by the system: chat, offer and test ride events
+  SYSTEM
+}
+
+// ============================================
+// Billing (Phase 2 · Part 5)
+// ============================================
+
+enum PlanAudience {
+  SELLER
+  DEALER
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  // paid for a period that starts later (a downgrade waits for the current plan to end)
+  SCHEDULED
+  ACTIVE
+  EXPIRED
+  // ended early: upgrade, admin cancel or refund
+  CANCELLED
+}
+
+enum SubscriptionSource {
+  PAYMENT
+  ADMIN_GRANT
+}
+
+enum BoostType {
+  // homepage featured section + "Featured" badge
+  FEATURED
+  // sponsored slots on the first search page
+  TOP_SEARCH
+}
+
+enum BoostSource {
+  PURCHASE
+  PLAN_CREDIT
+  ADMIN
+}
+
+enum BoostStatus {
+  // running now, or queued right after another boost of the same type
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum InvoicePurpose {
+  SUBSCRIPTION
+  BOOST
+}
+
+enum InvoiceStatus {
+  ISSUED
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+enum InvoiceItemType {
+  PLAN
+  BOOST
+  // unused time of the plan being upgraded (negative amount)
+  PRORATION_CREDIT
+}
+
+enum PaymentGateway {
+  BKASH
+  SSLCOMMERZ
+  // development and tests only, never enabled in production
+  MOCK
+  // nothing to charge (100% coupon or credit)
+  INTERNAL
+}
+
+enum PaymentMethod {
+  MOBILE_WALLET
+  CARD
+  INTERNET_BANKING
+  NONE
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+enum CouponDiscountType {
+  PERCENT
+  FIXED
+}
+
+enum CouponScope {
+  ALL
+  SUBSCRIPTION
+  BOOST
+}
+
+enum CouponSource {
+  ADMIN
+  // personal reward or welcome coupon from a referral
+  REFERRAL
+}
+
+enum CouponRedemptionStatus {
+  // held by an unpaid invoice
+  RESERVED
+  REDEEMED
+  // the invoice was cancelled or expired
+  RELEASED
+}
+
+enum ReferralStatus {
+  // the new user has not paid yet
+  PENDING
+  // first payment made, but the referrer hit the monthly reward cap
+  QUALIFIED
+  REWARDED
+  REJECTED
 }

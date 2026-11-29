@@ -1,5 +1,8 @@
 import { config } from "../config";
 import { TAppEvents, appEvents, safeHandler } from "./appEvents";
+import { registerBillingHandlers } from "./billingHandlers";
+import { registerDealerHandlers } from "./dealerHandlers";
+import { registerLeadHandlers } from "./leadHandlers";
 import { registerLoanLeadHandlers } from "./loanLeadHandlers";
 import { registerNotificationHandlers } from "./notificationHandlers";
 import { registerOfferHandlers } from "./offerHandlers";
@@ -9,7 +12,7 @@ import { registerTestRideHandlers } from "./testRideHandlers";
 /*
  * Development log for every event, plus the notification handlers
  * (Phase 1 · Part 5), offers, test rides and saved-search alerts
- * and financing requests (Phase 2). Social auto-post and analytics handlers subscribe here later.
+ * financing requests and billing (Phase 2). Social auto-post and analytics handlers subscribe here later.
  */
 export const registerEventHandlers = () => {
   const events: (keyof TAppEvents)[] = [
@@ -49,6 +52,23 @@ export const registerEventHandlers = () => {
     "loanLead.withdrawn",
     "loanLead.sentToPartner",
     "loanLead.statusChanged",
+    "lead.created",
+    "lead.assigned",
+    "lead.followUpDue",
+    "inventoryImport.finished",
+    "payment.completed",
+    "payment.failed",
+    "payment.refunded",
+    "payment.needsReview",
+    "subscription.activated",
+    "subscription.expiring",
+    "subscription.expired",
+    "subscription.cancelled",
+    "boost.activated",
+    "boost.expiring",
+    "boost.expired",
+    "boost.cancelled",
+    "referral.rewarded",
   ];
 
   for (const event of events) {
@@ -67,4 +87,7 @@ export const registerEventHandlers = () => {
   registerTestRideHandlers();
   registerSavedSearchHandlers();
   registerLoanLeadHandlers();
+  registerDealerHandlers();
+  registerLeadHandlers();
+  registerBillingHandlers();
 };

@@ -240,6 +240,10 @@ export const buildSearchSql = (input: ISearchListingsInput) => {
     conditions.push(Prisma.sql`l."id" = ANY(${input.listingIds})`);
   }
 
+  if (input.topSearchAt) {
+    conditions.push(Prisma.sql`l."topSearchUntil" > ${input.topSearchAt}`);
+  }
+
   if (input.vehicleTypeId) {
     conditions.push(Prisma.sql`l."vehicleTypeId" = ${input.vehicleTypeId}`);
   }
@@ -330,6 +334,7 @@ export const buildSearchSql = (input: ISearchListingsInput) => {
     year_desc: Prisma.sql`l."year" DESC, l."approvedAt" DESC NULLS LAST`,
     mileage_asc: Prisma.sql`l."mileage" ASC`,
     nearest: Prisma.sql`distance ASC NULLS LAST`,
+    random: Prisma.sql`random()`,
   };
 
   return Prisma.sql`

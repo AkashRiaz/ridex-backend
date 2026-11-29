@@ -1,0 +1,56 @@
+model ListingBoost {
+  id String @id @default(uuid())
+
+  listingId String
+
+  // the seller, or the dealer manager who bought or applied it
+  purchasedById String
+
+  type BoostType
+
+  source BoostSource
+
+  status BoostStatus @default(ACTIVE)
+
+  // a boost bought while one of the same type runs starts when that one ends
+  startsAt DateTime
+
+  endsAt DateTime
+
+  packageId String?
+
+  // the paid invoice (purchases only)
+  invoiceId String? @unique
+
+  // the subscription whose credit was used (PLAN_CREDIT only)
+  subscriptionId String?
+
+  // paid while the listing was no longer live: admins decide on a refund
+  needsReview Boolean @default(false)
+
+  expiringNotifiedAt DateTime?
+
+  cancelledAt DateTime?
+
+  cancelReason String?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+
+  purchasedBy User @relation("BoostsPurchased", fields: [purchasedById], references: [id], onDelete: Restrict)
+
+  package BoostPackage? @relation(fields: [packageId], references: [id], onDelete: SetNull)
+
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([listingId, type, status])
+  @@index([status, endsAt])
+  @@index([purchasedById])
+  @@index([needsReview])
+  @@map("listing_boosts")
+}

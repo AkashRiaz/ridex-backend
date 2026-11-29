@@ -72,6 +72,13 @@ export const RegisterZodSchema = z
     role: z.enum(["BUYER", "SELLER", "DEALER"], {
       message: "Role must be BUYER, SELLER or DEALER",
     }),
+
+    referralCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .max(20, "Referral code must be at most 20 characters")
+      .optional(),
   })
   .refine((data) => data.email || data.phone, {
     message: "Email or phone number is required",

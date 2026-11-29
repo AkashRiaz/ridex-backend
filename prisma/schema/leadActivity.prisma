@@ -1,0 +1,30 @@
+/**
+ * The lead's timeline: notes, calls, status changes, assignments
+ * and system entries (chat, offers, test rides).
+ */
+model LeadActivity {
+  id String @id @default(uuid())
+
+  leadId String
+
+  // null for SYSTEM entries
+  actorId String?
+
+  type LeadActivityType
+
+  body String @default("")
+
+  // e.g. { from: "NEW", to: "CONTACTED" } or { offerId, amount }
+  data Json?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  actor User? @relation("LeadActivities", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@map("lead_activities")
+}

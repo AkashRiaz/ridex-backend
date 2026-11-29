@@ -15,6 +15,8 @@ export interface IRegisterPayload {
   phone?: string;
   password: string;
   role: TSelfRegisterRole;
+  // from a share link (/register?ref=CODE); an unknown code is ignored
+  referralCode?: string;
 }
 
 export interface ILoginUserPayload {

@@ -1,5 +1,7 @@
 import { Job } from "bullmq";
 import { QUEUE_NAMES, startWorker } from "../lib/queue";
+import { ILeadFollowUpJob } from "../module/lead/lead.interface";
+import { LeadService } from "../module/lead/lead.service";
 import { IOfferExpireJob } from "../module/offer/offer.interface";
 import { OfferService } from "../module/offer/offer.service";
 import {
@@ -13,6 +15,7 @@ import { TestRideService } from "../module/testRide/testRide.service";
  *   "offer-expire"        at Offer.expiresAt
  *   "test-ride-expire"    at TestRide.startsAt (request never confirmed)
  *   "test-ride-reminder"  24h and 2h before a confirmed ride
+ *   "lead-follow-up"      at Lead.nextFollowUpAt (dealer CRM)
  * Every job re-checks the current state, so a late or repeated run is harmless.
  */
 
@@ -36,6 +39,14 @@ export const processScheduledJob = async (job: Job) => {
     const sent = await TestRideService.sendTestRideReminder(testRideId, kind);
 
     return sent ? `reminded (${kind})` : "skipped: not confirmed or started";
+  }
+
+  if (job.name === "lead-follow-up") {
+    const sent = await LeadService.sendFollowUpReminder(
+      job.data as ILeadFollowUpJob,
+    );
+
+    return sent ? "reminded" : "skipped: lead closed or follow-up changed";
   }
 
   return `skipped: unknown job ${job.name}`;

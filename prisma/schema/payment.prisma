@@ -1,0 +1,68 @@
+model Payment {
+  id String @id @default(uuid())
+
+  // ours, sent to the gateway as the merchant invoice number / tran_id
+  transactionId String @unique
+
+  invoiceId String
+
+  userId String
+
+  amount Decimal @db.Decimal(12, 2)
+
+  currency String
+
+  gateway PaymentGateway
+
+  method PaymentMethod
+
+  status PaymentStatus @default(PENDING)
+
+  // the gateway's checkout id (bKash paymentID, SSLCommerz sessionkey)
+  gatewayReference String?
+
+  // the gateway's money transaction (bKash trxID, SSLCommerz bank_tran_id)
+  gatewayTransactionId String?
+
+  // Idempotency-Key header of POST /payments/checkout
+  idempotencyKey String?
+
+  checkoutUrl String?
+
+  failureReason String?
+
+  // money arrived but could not be applied (invoice already paid or cancelled, amount mismatch)
+  needsReview Boolean @default(false)
+
+  paidAt DateTime?
+
+  refundedAt DateTime?
+
+  refundAmount Decimal? @db.Decimal(12, 2)
+
+  refundReference String?
+
+  refundReason String?
+
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  webhookEvents PaymentWebhookEvent[]
+
+  @@unique([userId, idempotencyKey])
+  @@unique([gateway, gatewayReference])
+  @@index([invoiceId])
+  @@index([userId])
+  @@index([status, createdAt])
+  @@index([gateway])
+  @@index([paidAt])
+  @@index([needsReview])
+  @@map("payments")
+}

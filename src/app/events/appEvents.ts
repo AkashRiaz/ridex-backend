@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
 import { LoanLeadStatus } from "../../generated/prisma/enums";
+import { IInventoryImportFinishedEvent } from "../module/dealer/dealer.interface";
+import { ILeadRef } from "../module/lead/lead.interface";
 import { ILoanLeadRef } from "../module/loanLead/loanLead.interface";
 import { IOfferRef } from "../module/offer/offer.interface";
 import {
@@ -8,6 +10,14 @@ import {
 } from "../module/savedSearch/savedSearch.interface";
 import { ITestRideRef } from "../module/testRide/testRide.interface";
 import { TReminderKind } from "../module/testRide/testRide.utils";
+import { IBoostRef } from "../module/boost/boost.interface";
+import {
+  IPaymentFailedEvent,
+  IPaymentRef,
+} from "../module/payment/payment.interface";
+import { IReferralRewardedEvent } from "../module/referral/referral.interface";
+import { ISubscriptionRef } from "../module/subscription/subscription.interface";
+import { TPlanChangeKind } from "../module/subscription/subscription.utils";
 
 /*
  * Internal domain events (core rule 5). Services emit AFTER commit;
@@ -106,6 +116,36 @@ export type TAppEvents = {
     closeReason: string | null;
     partnerName: string | null;
   };
+  // a new inquiry in a dealer's pipeline (→ dealer + managers)
+  // createdById null = created by the system from chat, an offer or a test ride
+  "lead.created": ILeadRef & { createdById: string | null };
+  // a lead was given to someone (→ the assignee, unless they assigned it)
+  "lead.assigned": ILeadRef & { assignedToId: string; assignedById: string };
+  // the follow-up date was reached (→ the assignee, or the dealer)
+  "lead.followUpDue": ILeadRef & { recipientId: string; dueAt: Date };
+  // a CSV upload finished in the inventory-import job (→ whoever started it)
+  "inventoryImport.finished": IInventoryImportFinishedEvent;
+  // ---- billing (Phase 2 · Part 5) ----
+  "payment.completed": IPaymentRef;
+  "payment.failed": IPaymentFailedEvent;
+  "payment.refunded": IPaymentRef & {
+    refundAmount: number;
+    revoked: boolean;
+    reason: string;
+  };
+  // money arrived that could not be applied: admins review a refund
+  "payment.needsReview": IPaymentRef & { reason: string };
+  "subscription.activated": ISubscriptionRef & {
+    kind: TPlanChangeKind | "grant";
+  };
+  "subscription.expiring": ISubscriptionRef;
+  "subscription.expired": ISubscriptionRef;
+  "subscription.cancelled": ISubscriptionRef & { reason: string };
+  "boost.activated": IBoostRef;
+  "boost.expiring": IBoostRef;
+  "boost.expired": IBoostRef;
+  "boost.cancelled": IBoostRef & { reason: string };
+  "referral.rewarded": IReferralRewardedEvent;
 };
 
 class TypedEmitter {

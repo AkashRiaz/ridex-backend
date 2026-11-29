@@ -124,6 +124,78 @@
     {
       "key": "loanLeadId",
       "value": ""
+    },
+    {
+      "key": "dealerSlug",
+      "value": "demo-motors"
+    },
+    {
+      "key": "dealerId",
+      "value": ""
+    },
+    {
+      "key": "dealerStaffId",
+      "value": ""
+    },
+    {
+      "key": "inventoryImportId",
+      "value": ""
+    },
+    {
+      "key": "leadId",
+      "value": ""
+    },
+    {
+      "key": "planId",
+      "value": ""
+    },
+    {
+      "key": "newPlanId",
+      "value": ""
+    },
+    {
+      "key": "subscriptionId",
+      "value": ""
+    },
+    {
+      "key": "boostPackageId",
+      "value": ""
+    },
+    {
+      "key": "newBoostPackageId",
+      "value": ""
+    },
+    {
+      "key": "boostId",
+      "value": ""
+    },
+    {
+      "key": "invoiceId",
+      "value": ""
+    },
+    {
+      "key": "paymentId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": ""
+    },
+    {
+      "key": "mockGatewayReference",
+      "value": ""
+    },
+    {
+      "key": "mockWebhookSecret",
+      "value": "change-me-mock-webhook-secret"
+    },
+    {
+      "key": "couponId",
+      "value": ""
+    },
+    {
+      "key": "referralId",
+      "value": ""
     }
   ],
   "auth": {
@@ -400,7 +472,44 @@
               "mode": "raw",
               "raw": "{\n  \"identifier\": \"dealer.staff@ridex.demo\",\n  \"password\": \"{{demoPassword}}\"\n}"
             },
-            "description": "Seeded Dealer Staff account. Saves the access token."
+            "description": "Seeded Demo Motors sales staff (DEALER_STAFF, SALES). Saves the access token."
+          }
+        },
+        {
+          "name": "Login as Dealer Manager",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.accessToken) {",
+                  "  pm.collectionVariables.set('accessToken', json.data.accessToken);",
+                  "  if (json.data.refreshToken) pm.collectionVariables.set('refreshToken', json.data.refreshToken);",
+                  "  if (json.data.user && json.data.user.id) pm.collectionVariables.set('userId', json.data.user.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"dealer.manager@ridex.demo\",\n  \"password\": \"{{demoPassword}}\"\n}"
+            },
+            "description": "Seeded Demo Motors manager (DEALER_STAFF, MANAGER). Saves the access token."
           }
         },
         {
@@ -3177,6 +3286,1416 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"reason\": \"I bought another bike.\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dealers",
+      "description": "Dealer storefronts (/dealers/:slug), followers, staff accounts, inventory and CSV bulk upload. Owner = DEALER. Staff = DEALER_STAFF: MANAGER (inventory, imports, all leads) or SALES (own leads, read-only inventory). Log in with 'Login as Dealer' for the /me requests; 'Login as Dealer Manager' for imports as staff.",
+      "item": [
+        {
+          "name": "List Storefronts (public)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers?searchTerm=&district=&verified=true&sortBy=followersCount&page=1&limit=12",
+            "description": "Public directory: active storefronts whose owner is active. sortBy followersCount (default) | rating | businessName | createdAt. verified=true → only verified dealers.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.[0]?.slug) pm.collectionVariables.set('dealerSlug', body.data[0].slug);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Storefront",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/{{dealerSlug}}",
+            "description": "Public (optional auth). Profile, opening hours with isOpenNow, rating and badges from the owner, stats, isFollowing / isOwnTeam for the viewer. 404 when suspended or the owner is not active, except for the dealer's own team and platform staff (preview, isPublic false)."
+          }
+        },
+        {
+          "name": "Storefront Listings",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/{{dealerSlug}}/listings?searchTerm=&brand=&condition=&minPrice=&maxPrice=&sortBy=price&sortOrder=asc&page=1",
+            "description": "Public. Live listings only. sortBy price | year | mileage (default newest). meta.brands = brand chips with counts.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Storefront Reviews",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/{{dealerSlug}}/reviews?rating=&page=1",
+            "description": "Public. The owner's seller reviews, with meta.summary (average, count, distribution).",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Follow Dealer",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/dealers/{{dealerSlug}}/follow",
+            "description": "Any signed-in user except the owner and the dealer's staff (400). Idempotent. Returns followersCount."
+          }
+        },
+        {
+          "name": "Unfollow Dealer",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/dealers/{{dealerSlug}}/follow",
+            "description": "Any signed-in user. Idempotent."
+          }
+        },
+        {
+          "name": "My Followed Dealers",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/following?page=1",
+            "description": "Any signed-in user. Suspended storefronts stay in the list with isAvailable false."
+          }
+        },
+        {
+          "name": "Create My Storefront",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/dealers/me",
+            "description": "DEALER. multipart/form-data: data = JSON payload, logo / cover = optional images. Slug generated from the business name. openingHours: one row per open day (0 = Sunday … 6 = Saturday, HH:mm local time). 409 if it exists.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"businessName\": \"Demo Motors\", \"tagline\": \"Certified pre-owned bikes with 6 months' service\", \"description\": \"Family-run showroom in Tejgaon since 2012.\", \"phone\": \"01711000300\", \"email\": \"sales@demo-motors.example\", \"website\": \"https://demo-motors.example\", \"address\": \"House 12, Road 3, Tejgaon Industrial Area\", \"division\": \"Dhaka\", \"district\": \"Dhaka\", \"area\": \"Tejgaon\", \"openingHours\": [{\"dayOfWeek\": 6, \"open\": \"10:00\", \"close\": \"20:00\"}, {\"dayOfWeek\": 0, \"open\": \"10:00\", \"close\": \"20:00\"}]}"
+                },
+                {
+                  "key": "logo",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "cover",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get My Storefront",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me",
+            "description": "DEALER, DEALER_STAFF. data null until the dealer sets it up. Includes isPublic, suspendedReason, stats and the viewer's rights."
+          }
+        },
+        {
+          "name": "Update My Storefront",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/dealers/me",
+            "description": "DEALER only. multipart/form-data like create; every field optional. slug can change (409 if taken or reserved; old links stop working). removeLogo / removeCover: true deletes the image. Division and district are sent together.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"tagline\": \"Certified pre-owned bikes\", \"openingHours\": [{\"dayOfWeek\": 6, \"open\": \"10:00\", \"close\": \"20:00\"}, {\"dayOfWeek\": 0, \"open\": \"10:00\", \"close\": \"20:00\"}]}"
+                },
+                {
+                  "key": "logo",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "My Followers",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/followers?searchTerm=&page=1",
+            "description": "DEALER, MANAGER. Name, avatar and district only (no contact details)."
+          }
+        },
+        {
+          "name": "List My Staff",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/staff?isActive=&staffRole=&searchTerm=",
+            "description": "DEALER, MANAGER. meta.limit = DEALER_MAX_STAFF seats, meta.total = seats used. openLeads per member."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.[0]?.id) pm.collectionVariables.set('dealerStaffId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add Staff Member",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/dealers/me/staff",
+            "description": "DEALER only. Creates a DEALER_STAFF account with a temporary password (emailed, must be changed on first login). staffRole MANAGER | SALES (default SALES). 409 on an existing email/phone or when all seats are used.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Rafiq Hasan\",\n  \"email\": \"rafiq.staff@demo-motors.example\",\n  \"phone\": \"01711000401\",\n  \"staffRole\": \"SALES\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('dealerStaffId', body.data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Staff Member",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/dealers/me/staff/{{dealerStaffId}}",
+            "description": "DEALER only. Change staffRole, or isActive false to deactivate: the account becomes INACTIVE, refresh tokens are revoked and open leads are unassigned.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"staffRole\": \"MANAGER\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Remove Staff Member",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/dealers/me/staff/{{dealerStaffId}}",
+            "description": "DEALER only. Soft-deletes the account and frees the seat. Lead history keeps their name."
+          }
+        },
+        {
+          "name": "My Inventory",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/inventory?status=&searchTerm=&vehicleTypeId=&brandId=&sortBy=updatedAt&page=1",
+            "description": "DEALER, DEALER_STAFF (sales: read-only). All of the dealer's listings with openLeads per listing, meta.statusCounts and meta.canManage."
+          }
+        },
+        {
+          "name": "CSV Import Template",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/imports/template?vehicleTypeId={{vehicleTypeId}}",
+            "description": "DEALER, MANAGER. Downloads a header-only CSV: fixed listing columns, then one spec.<key> column per attribute of the vehicle type."
+          }
+        },
+        {
+          "name": "CSV Import Columns",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/imports/columns?vehicleTypeId={{vehicleTypeId}}",
+            "description": "DEALER, MANAGER. Column guide for the upload page: name, required, description, example, options."
+          }
+        },
+        {
+          "name": "Upload CSV",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/dealers/me/imports",
+            "description": "DEALER, MANAGER. multipart/form-data: file = .csv (max 1 MB, INVENTORY_IMPORT_MAX_ROWS rows), data = {\"vehicleTypeId\"}. File problems (unknown/missing columns, too many rows) → 400. Otherwise every row is checked and the import is saved as VALIDATED with rowErrors and a preview. Nothing is created yet.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"vehicleTypeId\": \"{{vehicleTypeId}}\"}"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('inventoryImportId', body.data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Imports",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/imports?status=&page=1",
+            "description": "DEALER, MANAGER. Newest first."
+          }
+        },
+        {
+          "name": "Get Import",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/me/imports/{{inventoryImportId}}",
+            "description": "DEALER, MANAGER. Counts, rowErrors, rowWarnings (images that could not be fetched), the row preview and createdListingIds."
+          }
+        },
+        {
+          "name": "Confirm Import",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/dealers/me/imports/{{inventoryImportId}}/confirm",
+            "description": "DEALER, MANAGER. VALIDATED → QUEUED; the inventory-import job creates one DRAFT listing per valid row and notifies the uploader. 409 if already started, 400 with no valid rows."
+          }
+        },
+        {
+          "name": "All Storefronts (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/dealers/admin?searchTerm=&isActive=&verified=&page=1",
+            "description": "SUPER_ADMIN, ADMIN, MODERATOR. Includes owner, staff and lead counts, isPublic."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.[0]?.id) pm.collectionVariables.set('dealerId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suspend / Restore Storefront",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/dealers/{{dealerId}}/admin/status",
+            "description": "SUPER_ADMIN, ADMIN. isActive false needs a reason (shown to the dealer). The owner is notified.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false,\n  \"reason\": \"Listings do not match the stock in the showroom\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Leads",
+      "description": "Dealer mini CRM: NEW → CONTACTED → TEST_RIDE → SOLD, LOST from any open stage (LOST → CONTACTED reopens, owner/manager only). Leads are created automatically from a buyer's first chat, offer or test ride on a dealer listing, or by hand (PHONE / WALK_IN / OTHER). DEALER and MANAGER see every lead; SALES staff only the leads assigned to them.",
+      "item": [
+        {
+          "name": "Add Lead",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/leads",
+            "description": "DEALER, DEALER_STAFF. Phone or email required. listingId must be in the dealer's inventory. Sales staff are assigned their own leads; the owner and managers may pass assignedToId. nextFollowUpAt schedules a reminder.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Tanvir Hasan\",\n  \"phone\": \"01811223344\",\n  \"source\": \"PHONE\",\n  \"listingId\": \"{{listingId}}\",\n  \"note\": \"Asked about the price. Call back after 5 pm.\",\n  \"nextFollowUpAt\": \"2026-12-01T11:00:00.000Z\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('leadId', body.data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Leads",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/leads?status=OPEN&source=&assignedToId=&listingId=&followUp=&searchTerm=&sortBy=lastActivityAt&page=1",
+            "description": "DEALER, DEALER_STAFF. status = a stage, OPEN or CLOSED. assignedToId = me | none | <userId>. followUp = due | scheduled. meta.statusCounts follow every filter except status."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data[0]?.id) pm.collectionVariables.set('leadId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lead Board",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/leads/board?assignedToId=&searchTerm=",
+            "description": "DEALER, DEALER_STAFF. One column per stage (20 cards each, newest activity first, hasMore). SOLD and LOST show the last 30 days."
+          }
+        },
+        {
+          "name": "Lead Summary",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/leads/summary",
+            "description": "DEALER, DEALER_STAFF. Sidebar badge and dashboard tiles: statusCounts, newCount, followUpsDue, unassigned (owner/manager)."
+          }
+        },
+        {
+          "name": "Assignees",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/leads/assignees",
+            "description": "DEALER, DEALER_STAFF. The owner and active staff, for the assign menu."
+          }
+        },
+        {
+          "name": "Get Lead",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/leads/{{leadId}}",
+            "description": "DEALER, DEALER_STAFF (sales: own leads only, otherwise 404). With the latest 100 activities and the viewer's permissions. listing.isUnavailable flags a listing sold or gone while the lead is open."
+          }
+        },
+        {
+          "name": "Update Lead",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/leads/{{leadId}}",
+            "description": "DEALER, DEALER_STAFF. Contact details, listingId, nextFollowUpAt (null clears it; closed leads cannot get one).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"01811223344\",\n  \"nextFollowUpAt\": \"2026-12-02T10:00:00.000Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Lead Status",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/leads/{{leadId}}/status",
+            "description": "DEALER, DEALER_STAFF. LOST needs lostReason; SOLD takes an optional soldPrice (default: the listing price). Status-guarded: 409 if someone moved the lead meanwhile.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CONTACTED\",\n  \"note\": \"Called, coming on Saturday\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Assign Lead",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/leads/{{leadId}}/assign",
+            "description": "DEALER, MANAGER. assignedToId = the owner or an active staff member, or null to unassign. The assignee is notified.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignedToId\": \"{{userId}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Add Note / Log Call",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/leads/{{leadId}}/activities",
+            "description": "DEALER, DEALER_STAFF. type NOTE | CALL.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"CALL\",\n  \"body\": \"No answer, will try again tomorrow\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Lead",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/leads/{{leadId}}",
+            "description": "DEALER only. Manual leads (PHONE / WALK_IN / OTHER) only; mark platform leads as LOST instead."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Plans",
+      "description": "Free / Pro / Dealer plans (Phase 2 · Part 5). Admin-configured.",
+      "item": [
+        {
+          "name": "List Plans (public)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/plans?audience=SELLER",
+            "description": "Public. Active plans for the pricing page, cheapest first. ?audience=SELLER|DEALER. Includes yearlySavingPercent.",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.find?.(p => p.code === 'PRO')?.id) pm.collectionVariables.set('planId', body?.data?.find?.(p => p.code === 'PRO')?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Plan (public)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/plans/{{planId}}",
+            "description": "Public. One active plan.",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "List Plans (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/plans/admin?isActive=true",
+            "description": "SUPER_ADMIN, ADMIN. All plans with activeSubscriptions. Filters: audience, isActive, searchTerm.",
+            "header": []
+          }
+        },
+        {
+          "name": "Create Plan",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/plans",
+            "description": "SUPER_ADMIN, ADMIN. The code is uppercase (A-Z, 0-9, _). A default plan must be free with no credits; making a plan default demotes the old default of that audience.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"PRO_PLUS\",\n  \"name\": \"Pro Plus\",\n  \"description\": \"For busy sellers.\",\n  \"audience\": \"SELLER\",\n  \"priceMonthly\": 899,\n  \"priceYearly\": 8990,\n  \"maxActiveListings\": 30,\n  \"featuredCredits\": 4,\n  \"topSearchCredits\": 4,\n  \"perks\": [\n    \"30 active listings\",\n    \"4 Featured boosts every month\"\n  ],\n  \"sortOrder\": 2\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('newPlanId', body?.data?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Plan",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/plans/{{newPlanId}}",
+            "description": "SUPER_ADMIN, ADMIN. The audience is fixed. The default plan cannot be deactivated or un-defaulted (make another plan the default first).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priceMonthly\": 849,\n  \"isActive\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Plan",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/plans/{{newPlanId}}",
+            "description": "SUPER_ADMIN, ADMIN. Only plans nobody bought (409 otherwise: deactivate instead). The default plan cannot be deleted.",
+            "header": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscriptions",
+      "description": "Prepaid plan periods, limits and monthly boost credits.",
+      "item": [
+        {
+          "name": "My Plan & Usage",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/subscriptions/me",
+            "description": "SELLER, DEALER, DEALER_STAFF (read only: the dealer's plan). Effective plan (paid, default or fallback), running and scheduled subscription, active listings vs limit, staff seats, boost credits.",
+            "header": []
+          }
+        },
+        {
+          "name": "My Plan History",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/subscriptions/me/history",
+            "description": "SELLER, DEALER, DEALER_STAFF.",
+            "header": []
+          }
+        },
+        {
+          "name": "Stop Renewal Reminders",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/subscriptions/me/cancel",
+            "description": "SELLER, DEALER. Billing is prepaid: the plan keeps running to its end; no renewal reminder is sent.",
+            "header": []
+          }
+        },
+        {
+          "name": "Resume Renewal Reminders",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/subscriptions/me/resume",
+            "description": "SELLER, DEALER.",
+            "header": []
+          }
+        },
+        {
+          "name": "List Subscriptions (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/subscriptions?status=ACTIVE",
+            "description": "SUPER_ADMIN, ADMIN. Filters: status, planId, source (PAYMENT | ADMIN_GRANT), userId, searchTerm (name, email, phone).",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.[0]?.id) pm.collectionVariables.set('subscriptionId', body?.data?.[0]?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Subscription (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/subscriptions/{{subscriptionId}}",
+            "description": "SUPER_ADMIN, ADMIN. With its invoices.",
+            "header": []
+          }
+        },
+        {
+          "name": "Grant Plan (admin)",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/subscriptions/admin/grant",
+            "description": "SUPER_ADMIN, ADMIN. A free period. The same plan extends the running period; another plan replaces it now. Audience must match the user's role.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"planId\": \"{{planId}}\",\n  \"days\": 30,\n  \"reason\": \"Launch partner\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Cancel Subscription (admin)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/subscriptions/{{subscriptionId}}/admin/cancel",
+            "description": "SUPER_ADMIN, ADMIN. Ends it now (no refund: refund the payment separately). A downgrade waiting behind it starts at once.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Account closed at the owner's request\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Boosts",
+      "description": "Featured (homepage) and Top-of-search (sponsored slots) boosts. Buy through Invoices + Payments.",
+      "item": [
+        {
+          "name": "List Boost Packages (public)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/boosts/packages",
+            "description": "Public. Active packages by type then price. ?type=FEATURED|TOP_SEARCH.",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.find?.(p => p.type === 'FEATURED')?.id) pm.collectionVariables.set('boostPackageId', body?.data?.find?.(p => p.type === 'FEATURED')?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Boost Packages (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/boosts/packages/admin",
+            "description": "SUPER_ADMIN, ADMIN. With boostsSold.",
+            "header": []
+          }
+        },
+        {
+          "name": "Create Boost Package",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/boosts/packages",
+            "description": "SUPER_ADMIN, ADMIN.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Featured, 30 days\",\n  \"type\": \"FEATURED\",\n  \"durationDays\": 30,\n  \"price\": 999\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('newBoostPackageId', body?.data?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Boost Package",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/boosts/packages/{{newBoostPackageId}}",
+            "description": "SUPER_ADMIN, ADMIN. The type is fixed.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"price\": 949\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Boost Package",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/boosts/packages/{{newBoostPackageId}}",
+            "description": "SUPER_ADMIN, ADMIN. Only packages never sold (409 otherwise: deactivate instead).",
+            "header": []
+          }
+        },
+        {
+          "name": "Apply Plan Credit",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/boosts/apply-credit",
+            "description": "SELLER, DEALER, DEALER_STAFF (manager). Spends one monthly credit: a BOOST_CREDIT_DAYS boost, queued after any running boost of the same type. Live listings only.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listingId\": \"{{listingId}}\",\n  \"type\": \"TOP_SEARCH\"\n}"
+            }
+          }
+        },
+        {
+          "name": "My Boosts",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/boosts/me?status=ACTIVE",
+            "description": "SELLER, DEALER, DEALER_STAFF (manager). Filters: status, type, source, listingId.",
+            "header": []
+          }
+        },
+        {
+          "name": "Listing Boosts",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/boosts/listing/{{listingId}}",
+            "description": "Owner (or dealer manager). Current featuredUntil / topSearchUntil and the boost history of one listing.",
+            "header": []
+          }
+        },
+        {
+          "name": "List Boosts (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/boosts?needsReview=true",
+            "description": "SUPER_ADMIN, ADMIN, MODERATOR. Filters: status, type, source, listingId, needsReview, searchTerm (listing title).",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.[0]?.id) pm.collectionVariables.set('boostId', body?.data?.[0]?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel Boost (admin)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/boosts/{{boostId}}/admin/cancel",
+            "description": "SUPER_ADMIN, ADMIN. Ends it now; later boosts of the same type move up by the unused time. No refund here.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Listing broke the photo rules\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invoices",
+      "description": "Step 1 of every purchase. Amounts are always priced by the server.",
+      "item": [
+        {
+          "name": "Quote Purchase",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/invoices/quote",
+            "description": "SELLER, DEALER, DEALER_STAFF (manager). The same body as Create Invoice (couponCode optional): items, proration credit, discount, VAT and total, plus what the purchase does (change / boost window). Nothing is reserved; an invalid coupon comes back with coupon.valid = false.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"SUBSCRIPTION\",\n  \"planId\": \"{{planId}}\",\n  \"billingCycle\": \"YEARLY\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create Invoice: Boost",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/invoices",
+            "description": "SELLER, DEALER, DEALER_STAFF (manager). Step 1 of a purchase. Server-side pricing; replaces an older unpaid invoice for the same listing. couponCode optional.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"BOOST\",\n  \"listingId\": \"{{listingId}}\",\n  \"boostPackageId\": \"{{boostPackageId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('invoiceId', body?.data?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Invoice: Plan",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/invoices",
+            "description": "SELLER, DEALER. new / renewal (added after the current end) / upgrade (starts now, unused time credited) / downgrade (starts when the current plan ends).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"SUBSCRIPTION\",\n  \"planId\": \"{{planId}}\",\n  \"billingCycle\": \"YEARLY\",\n  \"couponCode\": \"WELCOME10\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('invoiceId', body?.data?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Invoices",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/invoices/me?status=ISSUED",
+            "description": "SELLER, DEALER, DEALER_STAFF (managers see the dealer's boost invoices). Filters: status, purpose, searchTerm (invoice number).",
+            "header": []
+          }
+        },
+        {
+          "name": "Get Invoice",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/invoices/{{invoiceId}}",
+            "description": "The billed account, a dealer manager (boost invoices) or an admin. Items, payments, issuer.",
+            "header": []
+          }
+        },
+        {
+          "name": "Cancel Invoice",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/invoices/{{invoiceId}}/cancel",
+            "description": "The billed account. Unpaid only; refused while a checkout is in progress. Releases the coupon.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Changed my mind\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Invoices (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/invoices?status=PAID",
+            "description": "SUPER_ADMIN, ADMIN. Filters: status, purpose, userId, couponCode, searchTerm. meta.paidTotal sums the paid ones.",
+            "header": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "description": "Step 2: gateway adapters (bKash, SSLCommerz, mock), callbacks, webhooks, idempotency, refunds.",
+      "item": [
+        {
+          "name": "Payment Gateways (public)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/payments/gateways",
+            "description": "Public. Enabled gateways (PAYMENT_GATEWAYS) and their methods.",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Start Checkout",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/payments/checkout",
+            "description": "SELLER, DEALER, DEALER_STAFF (manager). Step 2. Send an Idempotency-Key: a retry with the same key returns the same checkout; the same key with a different body is a 422. An unfinished checkout on the same gateway is resumed. A 0 total completes at once (gateway INTERNAL). Returns paymentURL (redirect the customer) or redirectURL.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"invoiceId\": \"{{invoiceId}}\",\n  \"gateway\": \"MOCK\",\n  \"method\": \"MOBILE_WALLET\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.paymentId) pm.collectionVariables.set('paymentId', body?.data?.paymentId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Retry Checkout (same key)",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/payments/checkout",
+            "description": "Same body and Idempotency-Key as the last checkout: returns the same payment.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"invoiceId\": \"{{invoiceId}}\",\n  \"gateway\": \"MOCK\",\n  \"method\": \"MOBILE_WALLET\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Complete Mock Payment",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/payments/mock/{{paymentId}}/complete",
+            "description": "The owner. Test gateway only (never in production). outcome: success | failure | cancel. Settles like a real callback and returns redirectURL.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"success\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Gateway Callback (bKash style)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/payments/callback/mock?ref={{mockGatewayReference}}&outcome=success",
+            "description": "Public. The customer's browser returns here; the API verifies with the gateway and redirects (302) to FRONTEND_URL/payment/success|failed|cancel|pending. bKash uses GET ?paymentID=&status=, SSLCommerz POSTs a form to ?outcome=.",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Mock Webhook (signed)",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/payments/webhooks/mock",
+            "description": "Gateway → API. Signature: HMAC-SHA256 of the raw body with MOCK_PAYMENT_WEBHOOK_SECRET (set mockWebhookSecret). Each eventId is processed once; a repeat returns duplicate: true. Set mockGatewayReference from Get Payment (admin).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt_{{$timestamp}}\",\n  \"gatewayReference\": \"{{mockGatewayReference}}\",\n  \"outcome\": \"success\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const raw = pm.request.body.raw.replace(/{{(\\w+)}}/g, (_, key) => pm.collectionVariables.get(key) ?? pm.environment.get(key) ?? '');",
+                  "pm.request.body.raw = raw;",
+                  "const secret = pm.collectionVariables.get('mockWebhookSecret');",
+                  "pm.request.headers.upsert({ key: 'x-mock-signature', value: CryptoJS.HmacSHA256(raw, secret).toString() });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Payments",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/payments/my-payments",
+            "description": "SELLER, DEALER, DEALER_STAFF (manager). Filters: status, gateway, method, invoiceId, searchTerm.",
+            "header": []
+          }
+        },
+        {
+          "name": "All Payments (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/payments/all-payments?needsReview=true",
+            "description": "SUPER_ADMIN, ADMIN. Filters: status, gateway, method, invoiceId, userId, needsReview, searchTerm. meta.collectedTotal.",
+            "header": []
+          }
+        },
+        {
+          "name": "Get Payment",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/payments/{{paymentId}}",
+            "description": "Owner or admin. Admins also get gatewayReference, needsReview and metadata.",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.gatewayReference) pm.collectionVariables.set('mockGatewayReference', body?.data?.gatewayReference);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refund Payment",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/payments/{{paymentId}}/refund",
+            "description": "SUPER_ADMIN. Full refund through the gateway. revokeBenefits (default true) takes back the plan period or cancels the boost. A duplicate payment is refunded without touching its invoice.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Customer paid twice\",\n  \"revokeBenefits\": true\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Coupons",
+      "description": "Admin coupons and personal referral coupons.",
+      "item": [
+        {
+          "name": "Validate Coupon (quote)",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/coupons/validate",
+            "description": "SELLER, DEALER, DEALER_STAFF. The same body as Create Invoice plus couponCode: the full price quote (items, proration, discount, VAT, total). Nothing is reserved.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"SUBSCRIPTION\",\n  \"planId\": \"{{planId}}\",\n  \"billingCycle\": \"MONTHLY\",\n  \"couponCode\": \"WELCOME10\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Coupons (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/coupons?isActive=true",
+            "description": "SUPER_ADMIN, ADMIN. Admin coupons by default; ?source=REFERRAL lists personal referral coupons. Filters: isActive, appliesTo, searchTerm.",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.[0]?.id) pm.collectionVariables.set('couponId', body?.data?.[0]?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Coupon",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/coupons",
+            "description": "SUPER_ADMIN, ADMIN. PERCENT (1-100, optional maxDiscount) or FIXED. appliesTo ALL | SUBSCRIPTION | BOOST, optional planIds, dates, maxRedemptions, perUserLimit, minAmount.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"EID2026\",\n  \"description\": \"Eid offer\",\n  \"discountType\": \"PERCENT\",\n  \"value\": 20,\n  \"maxDiscount\": 400,\n  \"appliesTo\": \"ALL\",\n  \"endsAt\": \"2026-12-31T18:00:00.000Z\",\n  \"maxRedemptions\": 200,\n  \"perUserLimit\": 1\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.id) pm.collectionVariables.set('couponId', body?.data?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Coupon",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/coupons/{{couponId}}",
+            "description": "SUPER_ADMIN, ADMIN. With redeemed / reserved counts and total discount.",
+            "header": []
+          }
+        },
+        {
+          "name": "Coupon Uses",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/coupons/{{couponId}}/redemptions",
+            "description": "SUPER_ADMIN, ADMIN. ?status=RESERVED|REDEEMED|RELEASED.",
+            "header": []
+          }
+        },
+        {
+          "name": "Update Coupon",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/coupons/{{couponId}}",
+            "description": "SUPER_ADMIN, ADMIN. Code and discount type are fixed. Referral coupons cannot be edited.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Coupon",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/coupons/{{couponId}}",
+            "description": "SUPER_ADMIN, ADMIN. Only unused coupons (409 otherwise).",
+            "header": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "Referrals",
+      "description": "Invite links: the referrer earns a coupon when the new user first pays.",
+      "item": [
+        {
+          "name": "My Referrals",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/referrals/me",
+            "description": "Any signed-in user. Code (created on first visit), share link, counts, reward coupons and referred people (names shortened).",
+            "header": []
+          }
+        },
+        {
+          "name": "List Referrals (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/referrals?status=PENDING",
+            "description": "SUPER_ADMIN, ADMIN. Filters: status, referrerId, searchTerm (code, names, emails).",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body?.data?.[0]?.id) pm.collectionVariables.set('referralId', body?.data?.[0]?.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject Referral (admin)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/referrals/{{referralId}}/admin/reject",
+            "description": "SUPER_ADMIN, ADMIN. Pending or qualified only. Switches off the unused welcome coupon.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Same person, two accounts\"\n}"
             }
           }
         }

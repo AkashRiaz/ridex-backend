@@ -1,0 +1,76 @@
+/**
+ * One inquiry in a dealer's mini CRM.
+ * NEW → CONTACTED → TEST_RIDE → SOLD, with LOST from any open stage.
+ * Created by hand (phone, walk-in) or by the system from a buyer's first
+ * chat message, offer or test ride request on a dealer listing.
+ * At most one open lead per dealer + buyer + listing (advisory lock in
+ * the service).
+ */
+model Lead {
+  id String @id @default(uuid())
+
+  dealerId String
+
+  listingId String?
+
+  // the marketplace user, when the lead came from the platform
+  buyerId String?
+
+  conversationId String?
+
+  fullName String
+
+  phone String?
+
+  email String?
+
+  source LeadSource
+
+  status LeadStatus @default(NEW)
+
+  // a staff member (or the dealer owner) working the lead
+  assignedToId String?
+
+  nextFollowUpAt DateTime?
+
+  lostReason String?
+
+  soldPrice Decimal? @db.Decimal(12, 2)
+
+  // ============================================
+  // Stage timestamps
+  // ============================================
+
+  contactedAt DateTime?
+
+  testRideAt DateTime?
+
+  // SOLD / LOST
+  closedAt DateTime?
+
+  // newest activity, for sorting the board
+  lastActivityAt DateTime @default(now())
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  dealer Dealer @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  listing Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+
+  buyer User? @relation("BuyerLeads", fields: [buyerId], references: [id], onDelete: SetNull)
+
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  assignedTo User? @relation("AssignedLeads", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  activities LeadActivity[]
+
+  @@index([dealerId, status, lastActivityAt])
+  @@index([dealerId, buyerId, listingId])
+  @@index([assignedToId, status])
+  @@index([nextFollowUpAt])
+  @@index([listingId])
+  @@map("leads")
+}

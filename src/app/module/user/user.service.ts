@@ -234,6 +234,7 @@ const getPublicProfile = async (id: string) => {
       district: true,
       createdAt: true,
       emailVerified: true,
+      dealer: { select: { slug: true, isActive: true } },
     },
   });
 
@@ -263,6 +264,8 @@ const getPublicProfile = async (id: string) => {
     district: user.district,
     memberSince: user.createdAt,
     emailVerified: user.emailVerified,
+    // set for dealers with a live storefront: /sellers/:id redirects to /dealers/:slug
+    dealerSlug: user.dealer?.isActive ? user.dealer.slug : null,
     stats: { activeListings: activeCount, soldListings: soldCount },
     listings: activeListings.map((listing) => toListingCard(listing)),
   };

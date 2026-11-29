@@ -74,6 +74,27 @@ export const CATEGORY_DEFAULTS: Record<NotificationCategory, TCategoryDefault> =
       lockedInApp: false,
       lockedEmail: false,
     },
+    // new listings from followed dealers: in-app only unless turned on
+    FOLLOWING: {
+      inApp: true,
+      email: false,
+      lockedInApp: false,
+      lockedEmail: false,
+    },
+    // dealer CRM: new, assigned and due leads; finished CSV imports
+    LEADS: {
+      inApp: true,
+      email: true,
+      lockedInApp: false,
+      lockedEmail: false,
+    },
+    // receipts, refunds, plan and boost changes: always in-app (paid-invoice emails are sent separately)
+    BILLING: {
+      inApp: true,
+      email: true,
+      lockedInApp: true,
+      lockedEmail: false,
+    },
   };
 
 export const NOTIFICATION_CATEGORIES = Object.keys(
@@ -110,6 +131,22 @@ export const TYPE_CATEGORY: Record<NotificationType, NotificationCategory> = {
   SAVED_SEARCH_PRICE_DROP: NotificationCategory.PRICE_ALERTS,
   LOAN_LEAD_SUBMITTED: NotificationCategory.FINANCING,
   LOAN_LEAD_UPDATED: NotificationCategory.FINANCING,
+  DEALER_NEW_LISTING: NotificationCategory.FOLLOWING,
+  LEAD_CREATED: NotificationCategory.LEADS,
+  LEAD_ASSIGNED: NotificationCategory.LEADS,
+  LEAD_FOLLOW_UP_DUE: NotificationCategory.LEADS,
+  INVENTORY_IMPORT_FINISHED: NotificationCategory.LEADS,
+  PAYMENT_SUCCEEDED: NotificationCategory.BILLING,
+  PAYMENT_FAILED: NotificationCategory.BILLING,
+  PAYMENT_REFUNDED: NotificationCategory.BILLING,
+  PAYMENT_NEEDS_REVIEW: NotificationCategory.BILLING,
+  SUBSCRIPTION_ACTIVATED: NotificationCategory.BILLING,
+  SUBSCRIPTION_EXPIRING: NotificationCategory.BILLING,
+  SUBSCRIPTION_EXPIRED: NotificationCategory.BILLING,
+  BOOST_ACTIVATED: NotificationCategory.BILLING,
+  BOOST_EXPIRING: NotificationCategory.BILLING,
+  BOOST_EXPIRED: NotificationCategory.BILLING,
+  REFERRAL_REWARDED: NotificationCategory.BILLING,
   SYSTEM: NotificationCategory.ACCOUNT,
 };
 

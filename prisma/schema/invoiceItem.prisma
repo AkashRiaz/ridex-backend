@@ -1,0 +1,31 @@
+model InvoiceItem {
+  id String @id @default(uuid())
+
+  invoiceId String
+
+  type InvoiceItemType
+
+  description String
+
+  quantity Int @default(1)
+
+  unitPrice Decimal @db.Decimal(12, 2)
+
+  // quantity × unitPrice (negative for a proration credit)
+  amount Decimal @db.Decimal(12, 2)
+
+  // plan, boost package or subscription id the line is for
+  refId String?
+
+  // { billingCycle, periodDays } or { boostType, durationDays }
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}

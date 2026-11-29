@@ -1,4 +1,10 @@
-import { NotificationType, Role } from "../../generated/prisma/enums";
+import {
+  DealerStaffRole,
+  NotificationType,
+  Role,
+} from "../../generated/prisma/enums";
+import { ILeadRef } from "../module/lead/lead.interface";
+import { LEAD_SOURCE_TEXT } from "../module/lead/lead.utils";
 import { config } from "../config";
 import { dashboardLink } from "../helper/dashboardPath";
 import { formatPrice } from "../helper/formatPrice";
@@ -587,7 +593,107 @@ export const registerNotificationHandlers = () => {
       });
     }),
   );
+
+  // ============================================
+  // Dealer CRM (leads) and CSV imports
+  // ============================================
+
+  appEvents.on(
+    "lead.created",
+    safeHandler("notify:lead.created", async (event) => {
+      const recipients = (await getLeadManagerIds(event)).filter(
+        (id) => id !== event.createdById,
+      );
+
+      await NotificationService.notifyUsers(recipients, {
+        type: NotificationType.LEAD_CREATED,
+        title: `New lead: ${event.fullName}`,
+        body: event.listingTitle
+          ? `Came in through ${LEAD_SOURCE_TEXT[event.source]} about "${event.listingTitle}".`
+          : `Came in through ${LEAD_SOURCE_TEXT[event.source]}.`,
+        link: (role) => leadLink(role, event.leadId),
+        data: leadData(event),
+        ctaLabel: "Open lead",
+      });
+    }),
+  );
+
+  appEvents.on(
+    "lead.assigned",
+    safeHandler("notify:lead.assigned", async (event) => {
+      if (event.assignedToId === event.assignedById) return;
+
+      await NotificationService.notify(event.assignedToId, {
+        type: NotificationType.LEAD_ASSIGNED,
+        title: `Lead assigned to you: ${event.fullName}`,
+        body: event.listingTitle
+          ? `Interested in "${event.listingTitle}". Get in touch soon.`
+          : "Get in touch soon.",
+        link: (role) => leadLink(role, event.leadId),
+        data: leadData(event),
+        ctaLabel: "Open lead",
+      });
+    }),
+  );
+
+  appEvents.on(
+    "lead.followUpDue",
+    safeHandler("notify:lead.followUpDue", async (event) => {
+      await NotificationService.notify(event.recipientId, {
+        type: NotificationType.LEAD_FOLLOW_UP_DUE,
+        title: `Follow up with ${event.fullName}`,
+        body: `You planned to get back to them at ${formatLocalDateTime(event.dueAt)}.`,
+        link: (role) => leadLink(role, event.leadId),
+        data: leadData(event),
+        ctaLabel: "Open lead",
+      });
+    }),
+  );
+
+  appEvents.on(
+    "inventoryImport.finished",
+    safeHandler("notify:inventoryImport.finished", async (event) => {
+      const ok = event.status === "COMPLETED";
+
+      await NotificationService.notify(event.createdById, {
+        type: NotificationType.INVENTORY_IMPORT_FINISHED,
+        title: ok
+          ? `Import finished: ${event.createdCount} draft listing${event.createdCount === 1 ? "" : "s"}`
+          : "Import failed",
+        body: ok
+          ? `${event.fileName}: ${event.createdCount} created${event.failedCount ? `, ${event.failedCount} failed` : ""}. Add photos and submit the drafts for review.`
+          : `${event.fileName}: no listings could be created. Check the errors and upload again.`,
+        link: (role) =>
+          dashboardLink(role, `/inventory-imports/${event.importId}`),
+        data: { importId: event.importId, dealerId: event.dealerId },
+        ctaLabel: "View import",
+      });
+    }),
+  );
 };
+
+// the dealer owner and their active managers (everyone who sees all leads)
+const getLeadManagerIds = async (event: ILeadRef) => {
+  const managers = await prisma.dealerStaff.findMany({
+    where: {
+      dealerId: event.dealerId,
+      isActive: true,
+      staffRole: DealerStaffRole.MANAGER,
+    },
+    select: { userId: true },
+  });
+
+  return [event.ownerId, ...managers.map((manager) => manager.userId)];
+};
+
+const leadLink = (role: Role, leadId: string) =>
+  dashboardLink(role, `/leads/${leadId}`);
+
+const leadData = (event: ILeadRef) => ({
+  leadId: event.leadId,
+  dealerId: event.dealerId,
+  status: event.status,
+});
 
 // admins who manage loan leads (never moderators: leads hold income data)
 const getLoanLeadAdminIds = async () => {

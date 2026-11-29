@@ -17,6 +17,7 @@ import { createAuditLog } from "../../utils/auditLogger";
 import { hashToken } from "../../utils/hashToken";
 import { jwtUtils } from "../../utils/jwt";
 import { sendEmail } from "../../utils/sendEmail";
+import { ReferralService } from "../referral/referral.service";
 import {
   IChangePasswordPayload,
   IForgotPasswordPayload,
@@ -126,6 +127,12 @@ const registerUser = async (payload: IRegisterPayload) => {
     omit: { password: true },
   });
 
+  // never fails the sign-up: an unknown code is ignored
+  const referral = await ReferralService.attachReferralAtSignup(
+    user.id,
+    payload.referralCode,
+  );
+
   // Side effects AFTER commit — send verification codes
   if (user.email) {
     await sendEmailVerificationOtp(user.email, user.name);
@@ -141,6 +148,7 @@ const registerUser = async (payload: IRegisterPayload) => {
       email: Boolean(user.email),
       phone: Boolean(user.phone),
     },
+    referral,
   };
 };
 
@@ -486,6 +494,17 @@ const getMe = async (user: RequestUser) => {
   const isUserExist = await prisma.user.findUnique({
     where: { id: user.userId },
     omit: { password: true },
+    include: {
+      // dashboards: the dealer's storefront, or the staff member's dealer and role
+      dealer: { select: { id: true, slug: true, businessName: true } },
+      staffMembership: {
+        select: {
+          staffRole: true,
+          isActive: true,
+          dealer: { select: { id: true, slug: true, businessName: true } },
+        },
+      },
+    },
   });
 
   if (!isUserExist) {

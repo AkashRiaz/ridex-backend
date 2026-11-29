@@ -1,5 +1,11 @@
 import cron from "node-cron";
 import { config } from "../config";
+import { BoostService } from "../module/boost/boost.service";
+import { DealerService } from "../module/dealer/dealer.service";
+import { InvoiceService } from "../module/invoice/invoice.service";
+import { PaymentService } from "../module/payment/payment.service";
+import { SubscriptionService } from "../module/subscription/subscription.service";
+import { LeadService } from "../module/lead/lead.service";
 import { ListingService } from "../module/listing/listing.service";
 import { NotificationService } from "../module/notification/notification.service";
 import { OfferService } from "../module/offer/offer.service";
@@ -136,4 +142,74 @@ export const sendSavedSearchDigests = async () => {
     },
     { timezone: config.timezone },
   );
+};
+
+/*
+ * Hourly at :30: CSV imports stuck in the queue or a crashed worker are
+ * marked FAILED, and lead follow-up reminders Redis may have lost are sent.
+ */
+export const sweepDealerJobs = async () => {
+  cron.schedule("30 * * * *", async () => {
+    try {
+      const imports = await DealerService.failStaleImports();
+      const followUps = await LeadService.sendDueFollowUps();
+
+      if (imports > 0) {
+        console.log(`Marked ${imports} stale inventory import(s) as failed.`);
+      }
+
+      if (followUps > 0) {
+        console.log(`Sent ${followUps} missed lead follow-up reminder(s).`);
+      }
+    } catch (error) {
+      console.error("Error sweeping dealer jobs:", error);
+    }
+  });
+};
+
+/*
+ * Hourly at :45, billing housekeeping. Each step re-checks state, so a
+ * late or repeated run is harmless:
+ * - plans past their end expire; downgrades waiting behind them start
+ * - monthly boost credits refill; renewal reminders go out
+ * - boosts past their end expire; "ends tomorrow" notices go out
+ * - unpaid invoices past expiresAt are cancelled (coupons released)
+ * - unfinished checkouts are re-checked with the gateway
+ */
+export const sweepBilling = async () => {
+  cron.schedule("45 * * * *", async () => {
+    const steps: [string, () => Promise<unknown>][] = [
+      [
+        "expired subscriptions",
+        () => SubscriptionService.expireSubscriptions(),
+      ],
+      [
+        "started scheduled plans",
+        () => SubscriptionService.activateScheduledSubscriptions(),
+      ],
+      ["credit refills", () => SubscriptionService.refillSubscriptionCredits()],
+      ["renewal reminders", () => SubscriptionService.sendRenewalReminders()],
+      ["expired boosts", () => BoostService.expireBoosts()],
+      ["boost expiry notices", () => BoostService.sendExpiringBoostNotices()],
+      ["expired invoices", () => InvoiceService.expireInvoices()],
+      ["reconciled payments", () => PaymentService.reconcilePayments()],
+    ];
+
+    // one failing step never stops the others
+    for (const [label, run] of steps) {
+      try {
+        const result = await run();
+        // reconcile returns { abandoned, checked, settled }
+        const count =
+          typeof result === "number"
+            ? result
+            : (result as { settled: number; abandoned: number }).settled +
+              (result as { settled: number; abandoned: number }).abandoned;
+
+        if (count > 0) console.log(`Billing sweep: ${count} ${label}.`);
+      } catch (error) {
+        console.error(`Billing sweep failed (${label}):`, error);
+      }
+    }
+  });
 };

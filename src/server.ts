@@ -2,6 +2,7 @@ import { Server, createServer } from "node:http";
 import app from "./app";
 import { config } from "./app/config";
 import { registerEventHandlers } from "./app/events/registerEventHandlers";
+import { startInventoryImportWorker } from "./app/jobs/inventoryImport.job";
 import { startNotificationEmailWorker } from "./app/jobs/notificationEmail.job";
 import { startSavedSearchWorker } from "./app/jobs/savedSearchAlert.job";
 import { startScheduledWorker } from "./app/jobs/scheduled.job";
@@ -12,6 +13,8 @@ import {
   expireOffers,
   purgeVerificationDocuments,
   sendSavedSearchDigests,
+  sweepBilling,
+  sweepDealerJobs,
 } from "./app/lib/cron";
 import { isSmtpConfigured, transporter } from "./app/lib/nodemailer";
 import { prisma } from "./app/lib/prisma";
@@ -19,7 +22,7 @@ import { closeQueues } from "./app/lib/queue";
 import { redisClient } from "./app/lib/redis";
 import { closeSocket, initSocket } from "./app/lib/socket";
 import { registerChatSocketHandlers } from "./app/module/chat/chat.socket";
-import { seedSuperAdmin } from "./app/utils/seed";
+import { seedBillingCatalog, seedSuperAdmin } from "./app/utils/seed";
 
 const PORT = config.port;
 
@@ -54,12 +57,17 @@ const main = async () => {
     await seedSuperAdmin();
     console.log("Super Admin seeding completed successfully.");
 
+    // default Free / Dealer Starter plans must exist for the listing limits
+    await seedBillingCatalog();
+
     await deleteUnverifiedUsers();
     await expireListings();
     await purgeVerificationDocuments();
     await deleteOldNotifications();
     await expireOffers();
     await sendSavedSearchDigests();
+    await sweepDealerJobs();
+    await sweepBilling();
 
     registerEventHandlers();
 
@@ -71,6 +79,9 @@ const main = async () => {
 
     startSavedSearchWorker();
     console.log("Saved-search alert worker started.");
+
+    startInventoryImportWorker();
+    console.log("Inventory import worker started.");
 
     server = createServer(app);
     initSocket(server, [registerChatSocketHandlers]);

@@ -57,6 +57,31 @@ export const uploadToCloudinary = (
 };
 
 /*
+ * Image from a public https link (CSV inventory import). Cloudinary fetches
+ * it, so our server never downloads user-supplied URLs. Only common image
+ * formats are accepted.
+ */
+export const uploadUrlToCloudinary = async (
+  url: string,
+  options: TUploadOptions = {},
+): Promise<TUploadResult> => {
+  const result = await cloudinary.uploader.upload(url, {
+    resource_type: "image",
+    allowed_formats: ["jpg", "jpeg", "png", "webp", "avif"],
+    timeout: 30_000,
+    ...(options.folder && { folder: options.folder }),
+  });
+
+  return {
+    secure_url: result.secure_url,
+    public_id: result.public_id,
+    resource_type: result.resource_type,
+    format: result.format,
+    bytes: result.bytes,
+  };
+};
+
+/*
  * Best-effort delete (e.g. replaced avatar). Never throws.
  */
 export const deleteFromCloudinary = async (

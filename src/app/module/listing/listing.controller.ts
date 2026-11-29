@@ -162,9 +162,10 @@ const deleteListing = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getMyListings = catchAsync(async (req: Request, res: Response) => {
-  const { userId } = req.user as RequestUser;
-
-  const result = await ListingService.getMyListings(userId, req.query);
+  const result = await ListingService.getMyListings(
+    req.user as RequestUser,
+    req.query,
+  );
 
   sendResponse(res, {
     success: true,

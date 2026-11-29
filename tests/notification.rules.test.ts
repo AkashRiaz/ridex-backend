@@ -33,9 +33,16 @@ describe("notification preferences", () => {
     const resolved = resolvePreferences([]);
 
     expect(resolved).toHaveLength(Object.keys(CATEGORY_DEFAULTS).length);
+    expect(resolved.every((preference) => preference.inApp)).toBe(true);
+    // every category emails by default except new listings from followed dealers
     expect(
-      resolved.every((preference) => preference.inApp && preference.email),
+      resolved
+        .filter((preference) => preference.category !== "FOLLOWING")
+        .every((preference) => preference.email),
     ).toBe(true);
+    expect(
+      resolved.find((preference) => preference.category === "FOLLOWING")?.email,
+    ).toBe(false);
   });
 
   it("applies stored rows", () => {

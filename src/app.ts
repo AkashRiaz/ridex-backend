@@ -1,4 +1,4 @@
-import express, { Application } from "express";
+import express, { Application, Request } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
@@ -16,28 +16,51 @@ app.set("trust proxy", 1);
 
 app.use(helmet());
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow server-to-server requests (no Origin header) and whitelisted origins
-      if (!origin || config.cors_origins.includes(origin)) {
-        callback(null, true);
-        return;
-      }
+/*
+ * Payment gateways post the customer back (SSLCommerz form POST) and send
+ * webhooks from their own origins. Those requests get no CORS headers
+ * (nothing for a browser to read) but are not rejected either; the
+ * payment service verifies them with the gateway.
+ */
+const GATEWAY_PATH =
+  /^\/api\/v1\/payments\/(callback\/|webhooks\/|bkash\/callback)/;
 
-      callback(
-        new AppError(
-          httpStatus.FORBIDDEN,
-          `Origin ${origin} is not allowed by CORS`,
-        ),
-      );
-    },
-    credentials: true,
+app.use(
+  cors((req, callback) => {
+    if (GATEWAY_PATH.test(req.url ?? "")) {
+      callback(null, { origin: false });
+      return;
+    }
+
+    callback(null, {
+      origin: (origin, originCallback) => {
+        // Allow server-to-server requests (no Origin header) and whitelisted origins
+        if (!origin || config.cors_origins.includes(origin)) {
+          originCallback(null, true);
+          return;
+        }
+
+        originCallback(
+          new AppError(
+            httpStatus.FORBIDDEN,
+            `Origin ${origin} is not allowed by CORS`,
+          ),
+        );
+      },
+      credentials: true,
+    });
   }),
 );
 
-app.use(express.json({ limit: "1mb" }));
-app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+// the raw bytes are kept for webhook signature checks (req.rawBody)
+const keepRawBody = (req: Request, _res: unknown, buffer: Buffer) => {
+  req.rawBody = buffer;
+};
+
+app.use(express.json({ limit: "1mb", verify: keepRawBody }));
+app.use(
+  express.urlencoded({ extended: true, limit: "1mb", verify: keepRawBody }),
+);
 app.use(cookieParser());
 
 app.get("/health", (_req, res) => {

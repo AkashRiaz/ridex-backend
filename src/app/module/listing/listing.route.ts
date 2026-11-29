@@ -15,7 +15,8 @@ import {
 
 const router = Router();
 
-const SELLER_ROLES = [Role.SELLER, Role.DEALER];
+// DEALER_STAFF: managers act for the dealer owner (helper/dealerContext.ts)
+const SELLER_ROLES = [Role.SELLER, Role.DEALER, Role.DEALER_STAFF];
 const STAFF_ROLES = [Role.SUPER_ADMIN, Role.ADMIN, Role.MODERATOR];
 
 router.post(

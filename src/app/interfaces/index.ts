@@ -1,3 +1,12 @@
+declare global {
+  namespace Express {
+    interface Request {
+      // request body bytes, kept by app.ts for payment webhook signatures
+      rawBody?: Buffer;
+    }
+  }
+}
+
 export interface IQuery {
   searchTerm?: string;
   page?: string;

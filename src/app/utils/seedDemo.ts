@@ -7,7 +7,7 @@
  *             seedDemoConversations, seedDemoTrust, seedModerationHistory,
  *             seedVerificationRequests, seedDemoEngagement, seedDemoReviews, seedDemoReports
  *   Phase 2 → seedDemoOffers, seedDemoTestRides, seedDemoSavedSearches, seedFinancePartners,
- *             seedDemoLoanLeads, seedPlans, seedCmsPages
+ *             seedDemoLoanLeads, seedDemoDealers, seedPlans, seedCmsPages
  *   Phase 3 → seedGroups, seedBadges
  */
 import bcrypt from "bcrypt";
@@ -15,14 +15,33 @@ import { Prisma } from "../../generated/prisma/client";
 import {
   AuditAction,
   AuthProvider,
+  BillingCycle,
+  BoostSource,
+  BoostType,
+  CouponDiscountType,
+  CouponRedemptionStatus,
+  CouponScope,
+  CouponSource,
+  DealerStaffRole,
   DocumentKind,
   EmploymentType,
+  InventoryImportStatus,
+  InvoiceItemType,
+  InvoicePurpose,
+  InvoiceStatus,
+  LeadActivityType,
+  LeadSource,
+  LeadStatus,
   ListingStatus,
   LoanLeadStatus,
   MessageType,
   NotificationCategory,
   NotificationType,
   OfferStatus,
+  PaymentGateway,
+  PaymentMethod,
+  PaymentStatus,
+  ReferralStatus,
   ReportReason,
   ReportStatus,
   ReportTargetType,
@@ -52,6 +71,13 @@ import {
   listingMatchesFilters,
   resolveSearchFilters,
 } from "../module/search/search.service";
+import { BoostService } from "../module/boost/boost.service";
+import { formatInvoiceNumber } from "../module/invoice/invoice.utils";
+import { SubscriptionService } from "../module/subscription/subscription.service";
+import {
+  addMonths,
+  nextCreditReset,
+} from "../module/subscription/subscription.utils";
 import { generateListingSlug } from "../module/listing/listing.utils";
 import {
   offerExpiryDate,
@@ -70,7 +96,7 @@ import {
 } from "../helper/timeZone";
 import { parseAttributes } from "../module/vehicleType/vehicleType.utils";
 import { VehicleAttributesZodSchema } from "../module/vehicleType/vehicleType.validation";
-import { seedSuperAdmin } from "./seed";
+import { seedBillingCatalog, seedSuperAdmin } from "./seed";
 import {
   BIKE_ATTRIBUTES,
   BIKE_BRANDS,
@@ -105,9 +131,16 @@ const DEMO_USERS: TDemoUser[] = [
     role: Role.MODERATOR,
   },
   { name: "Demo Dealer", email: "dealer@ridex.demo", role: Role.DEALER },
+  // sales staff of Demo Motors (sees only the leads assigned to them)
   {
     name: "Demo Dealer Staff",
     email: "dealer.staff@ridex.demo",
+    role: Role.DEALER_STAFF,
+  },
+  // manager of Demo Motors (inventory, CSV imports, every lead)
+  {
+    name: "Demo Dealer Manager",
+    email: "dealer.manager@ridex.demo",
     role: Role.DEALER_STAFF,
   },
   { name: "Demo Seller", email: "seller@ridex.demo", role: Role.SELLER },
@@ -1933,6 +1966,745 @@ export const seedDemoLoanLeads = async (users: TDemoUsers) => {
 };
 
 // ============================================
+// Dealers: storefronts, staff, followers, imports and leads (Phase 2 · Part 4)
+// ============================================
+
+const DEALER_HOURS = [0, 1, 2, 3, 4, 6].map((dayOfWeek) => ({
+  dayOfWeek,
+  open: "10:00",
+  close: "20:00",
+}));
+
+/*
+ * Demo Motors (dealer@ridex.demo): a public storefront with a sales and a
+ * manager account, three followers, one finished CSV import and a lead in
+ * every stage. Northside Bikes (dealer2) is public but has no verified
+ * badge yet: its dealer verification request is still pending.
+ */
+export const seedDemoDealers = async (users: TDemoUsers) => {
+  const existing = await prisma.dealer.findUnique({
+    where: { ownerId: users.dealer.id },
+  });
+
+  if (existing) {
+    console.log("Demo dealer storefronts already exist. Skipping.");
+    return;
+  }
+
+  const [salesUser, managerUser, bikeType] = await Promise.all([
+    prisma.user.findUnique({ where: { email: "dealer.staff@ridex.demo" } }),
+    prisma.user.findUnique({ where: { email: "dealer.manager@ridex.demo" } }),
+    prisma.vehicleType.findUnique({ where: { slug: BIKE_VEHICLE_TYPE.slug } }),
+  ]);
+
+  if (!salesUser || !managerUser || !bikeType) {
+    console.log("Demo dealers skipped: staff users or bike type missing.");
+    return;
+  }
+
+  const dhaka = findDistrict("Dhaka", "Dhaka");
+  const sylhet = findDistrict("Sylhet", "Sylhet");
+
+  const demoMotors = await prisma.dealer.create({
+    data: {
+      ownerId: users.dealer.id,
+      slug: "demo-motors",
+      businessName: "Demo Motors",
+      tagline: "Certified pre-owned bikes with 6 months' service",
+      description:
+        "Family-run showroom in Tejgaon since 2012. Every bike is checked on a 120-point list, serviced and sold with its papers ready for transfer. Test rides on request, financing through our partner banks.",
+      phone: "+8801711000300",
+      email: "sales@demo-motors.example",
+      website: "https://demo-motors.example",
+      address: "House 12, Road 3, Tejgaon Industrial Area",
+      division: "Dhaka",
+      district: "Dhaka",
+      area: "Tejgaon",
+      latitude: dhaka?.lat ?? null,
+      longitude: dhaka?.lng ?? null,
+      openingHours: DEALER_HOURS,
+      followersCount: 3,
+    },
+  });
+
+  await prisma.dealer.create({
+    data: {
+      ownerId: users.dealer2.id,
+      slug: "northside-bikes",
+      businessName: "Northside Bikes",
+      tagline: "New and reconditioned bikes in Sylhet",
+      description: "Opening soon. Our dealer verification is in review.",
+      division: "Sylhet",
+      district: "Sylhet",
+      latitude: sylhet?.lat ?? null,
+      longitude: sylhet?.lng ?? null,
+      openingHours: DEALER_HOURS,
+    },
+  });
+
+  await prisma.dealerStaff.createMany({
+    data: [
+      {
+        dealerId: demoMotors.id,
+        userId: salesUser.id,
+        staffRole: DealerStaffRole.SALES,
+        createdById: users.dealer.id,
+      },
+      {
+        dealerId: demoMotors.id,
+        userId: managerUser.id,
+        staffRole: DealerStaffRole.MANAGER,
+        createdById: users.dealer.id,
+      },
+    ],
+  });
+
+  await prisma.user.updateMany({
+    where: { id: { in: [salesUser.id, managerUser.id] } },
+    data: {
+      createdById: users.dealer.id,
+      division: "Dhaka",
+      district: "Dhaka",
+    },
+  });
+
+  await prisma.dealerFollower.createMany({
+    data: [users.buyer, users.buyer2, users.seller].map((user, index) => ({
+      dealerId: demoMotors.id,
+      userId: user.id,
+      createdAt: daysAgo(20 - index * 6),
+    })),
+  });
+
+  // ---- one finished CSV import (the drafts themselves come from WORKFLOW_LISTINGS) ----
+  const drafts = await prisma.listing.findMany({
+    where: { sellerId: users.dealer.id, status: ListingStatus.DRAFT },
+    take: 2,
+    select: { id: true },
+  });
+
+  await prisma.inventoryImport.create({
+    data: {
+      dealerId: demoMotors.id,
+      createdById: managerUser.id,
+      vehicleTypeId: bikeType.id,
+      fileName: "november-stock.csv",
+      status: InventoryImportStatus.COMPLETED,
+      totalRows: 3,
+      validCount: 2,
+      createdCount: drafts.length,
+      failedCount: 0,
+      rowErrors: [
+        {
+          row: 4,
+          field: "brand",
+          message: '"Hondaa" is not a brand for this vehicle type',
+        },
+      ],
+      rowWarnings: [
+        {
+          row: 3,
+          message:
+            "Image 2 could not be fetched: https://img.example.com/fz-side.jpg",
+        },
+      ],
+      createdListingIds: drafts.map((draft) => draft.id),
+      startedAt: daysAgo(4),
+      finishedAt: daysAgo(4),
+      createdAt: daysAgo(4),
+    },
+  });
+
+  // ---- leads: one per stage ----
+  const listings = await liveListingsOf(users.dealer.id);
+  const conversations = await prisma.conversation.findMany({
+    where: { sellerId: users.dealer.id },
+    select: { id: true, buyerId: true, listingId: true },
+  });
+  const threadOf = (buyerId: string, listingId?: string) =>
+    conversations.find(
+      (item) => item.buyerId === buyerId && item.listingId === listingId,
+    )?.id ?? null;
+
+  if (listings.length < 2) {
+    console.log("Demo leads skipped: the dealer has no live listings.");
+    return;
+  }
+
+  const [first, second, third] = [
+    listings[0],
+    listings[1],
+    listings[2] ?? listings[0],
+  ];
+
+  type TDemoLead = {
+    fullName: string;
+    phone?: string;
+    email?: string;
+    buyerId?: string;
+    listing?: { id: string; title: string };
+    source: LeadSource;
+    status: LeadStatus;
+    assignedToId?: string;
+    createdAt: Date;
+    nextFollowUpAt?: Date;
+    lostReason?: string;
+    soldPrice?: number;
+    activities: { type: LeadActivityType; body: string; actorId?: string }[];
+  };
+
+  const demoLeads: TDemoLead[] = [
+    {
+      fullName: users.buyer2.name,
+      email: "buyer2@ridex.demo",
+      buyerId: users.buyer2.id,
+      listing: first,
+      source: LeadSource.CHAT,
+      status: LeadStatus.TEST_RIDE,
+      assignedToId: salesUser.id,
+      createdAt: daysAgo(3),
+      activities: [
+        {
+          type: LeadActivityType.SYSTEM,
+          body: `Started a chat about "${first.title}"`,
+        },
+        {
+          type: LeadActivityType.CALL,
+          body: "Called back. Wants to see it this weekend.",
+          actorId: salesUser.id,
+        },
+        { type: LeadActivityType.SYSTEM, body: "Asked for a test ride" },
+      ],
+    },
+    {
+      fullName: users.buyer.name,
+      phone: "+8801700000201",
+      email: "buyer@ridex.demo",
+      buyerId: users.buyer.id,
+      listing: second,
+      source: LeadSource.OFFER,
+      status: LeadStatus.NEW,
+      createdAt: daysAgo(0.3),
+      activities: [{ type: LeadActivityType.SYSTEM, body: "Made an offer" }],
+    },
+    {
+      fullName: "Tanvir Hasan",
+      phone: "+8801811223344",
+      listing: third,
+      source: LeadSource.PHONE,
+      status: LeadStatus.NEW,
+      createdAt: daysAgo(1),
+      // overdue: shows in "Follow-ups due"
+      nextFollowUpAt: daysAgo(0.1),
+      activities: [
+        {
+          type: LeadActivityType.NOTE,
+          body: "Called about the price. Call back after 5 pm.",
+          actorId: managerUser.id,
+        },
+      ],
+    },
+    {
+      fullName: "Nusrat Jahan",
+      phone: "+8801922334455",
+      email: "nusrat@example.com",
+      listing: second,
+      source: LeadSource.WALK_IN,
+      status: LeadStatus.CONTACTED,
+      assignedToId: salesUser.id,
+      createdAt: daysAgo(5),
+      nextFollowUpAt: new Date(Date.now() + DAY_MS),
+      activities: [
+        {
+          type: LeadActivityType.NOTE,
+          body: "Visited the showroom with her brother. Comparing with a Pulsar.",
+          actorId: salesUser.id,
+        },
+      ],
+    },
+    {
+      fullName: "Arif Chowdhury",
+      phone: "+8801555667788",
+      listing: third,
+      source: LeadSource.WALK_IN,
+      status: LeadStatus.SOLD,
+      assignedToId: managerUser.id,
+      createdAt: daysAgo(12),
+      soldPrice: 455000,
+      activities: [
+        {
+          type: LeadActivityType.STATUS_CHANGE,
+          body: "Test ride → Sold. Sold for BDT 4,55,000",
+          actorId: managerUser.id,
+        },
+      ],
+    },
+    {
+      fullName: "Sabbir Ahmed",
+      phone: "+8801633445566",
+      listing: first,
+      source: LeadSource.PHONE,
+      status: LeadStatus.LOST,
+      createdAt: daysAgo(9),
+      lostReason: "Bought a new bike from another showroom",
+      activities: [
+        {
+          type: LeadActivityType.STATUS_CHANGE,
+          body: "Contacted → Lost. Reason: Bought a new bike from another showroom",
+          actorId: users.dealer.id,
+        },
+      ],
+    },
+  ];
+
+  for (const demo of demoLeads) {
+    const isClosed =
+      demo.status === LeadStatus.SOLD || demo.status === LeadStatus.LOST;
+    const PAST_CONTACT: LeadStatus[] = [
+      LeadStatus.CONTACTED,
+      LeadStatus.TEST_RIDE,
+      LeadStatus.SOLD,
+      LeadStatus.LOST,
+    ];
+    const wasContacted = PAST_CONTACT.includes(demo.status);
+    const stepAt = (fraction: number) =>
+      new Date(
+        demo.createdAt.getTime() +
+          (Date.now() - demo.createdAt.getTime()) * fraction,
+      );
+
+    await prisma.lead.create({
+      data: {
+        dealerId: demoMotors.id,
+        listingId: demo.listing?.id ?? null,
+        buyerId: demo.buyerId ?? null,
+        conversationId: demo.buyerId
+          ? threadOf(demo.buyerId, demo.listing?.id)
+          : null,
+        fullName: demo.fullName,
+        phone: demo.phone ?? null,
+        email: demo.email ?? null,
+        source: demo.source,
+        status: demo.status,
+        assignedToId: demo.assignedToId ?? null,
+        nextFollowUpAt: demo.nextFollowUpAt ?? null,
+        lostReason: demo.lostReason ?? null,
+        soldPrice: demo.soldPrice ?? null,
+        contactedAt: wasContacted ? stepAt(0.3) : null,
+        testRideAt:
+          demo.status === LeadStatus.TEST_RIDE ||
+          demo.status === LeadStatus.SOLD
+            ? stepAt(0.6)
+            : null,
+        closedAt: isClosed ? stepAt(0.9) : null,
+        lastActivityAt: stepAt(isClosed ? 0.9 : 0.8),
+        createdAt: demo.createdAt,
+        activities: {
+          create: demo.activities.map((activity, index) => ({
+            type: activity.type,
+            body: activity.body,
+            actorId: activity.actorId ?? null,
+            createdAt: stepAt((index + 1) / (demo.activities.length + 1)),
+          })),
+        },
+      },
+    });
+  }
+
+  console.log(
+    `Demo dealers created: 2 storefronts, 2 staff, 3 followers, 1 import, ${demoLeads.length} leads`,
+  );
+};
+
+// ============================================
+// Demo billing (Phase 2 · Part 5)
+// ============================================
+
+const DEMO_REFERRAL_CODES = { seller: "SELLER01", dealer: "DEALER01" };
+
+/*
+ * One paid invoice + MOCK payment, fulfilled through the same helpers the
+ * payment service uses (so subscriptions and boost windows stay consistent).
+ */
+const seedPaidInvoice = async (
+  tx: Prisma.TransactionClient,
+  input: {
+    userId: string;
+    purpose: InvoicePurpose;
+    paidAt: Date;
+    line: {
+      type: InvoiceItemType;
+      description: string;
+      amount: number;
+      refId: string;
+      metadata: Record<string, string | number>;
+    };
+    planId?: string;
+    billingCycle?: BillingCycle;
+    listingId?: string;
+    boostPackageId?: string;
+    discount?: number;
+    couponCode?: string;
+    couponId?: string;
+  },
+) => {
+  const user = await tx.user.findUniqueOrThrow({
+    where: { id: input.userId },
+    select: { name: true, email: true, phone: true },
+  });
+
+  const [{ nextval }] = await tx.$queryRaw<{ nextval: bigint }[]>`
+    SELECT nextval(pg_get_serial_sequence('invoices', 'number')) AS nextval
+  `;
+  const number = Number(nextval);
+  const discount = input.discount ?? 0;
+  const total = input.line.amount - discount;
+
+  const invoice = await tx.invoice.create({
+    data: {
+      number,
+      invoiceNumber: formatInvoiceNumber(number, input.paidAt),
+      userId: input.userId,
+      purpose: input.purpose,
+      status: InvoiceStatus.PAID,
+      currency: config.currency,
+      subtotal: input.line.amount,
+      discount,
+      tax: 0,
+      total,
+      couponId: input.couponId ?? null,
+      couponCode: input.couponCode ?? null,
+      billingName: user.name,
+      billingEmail: user.email,
+      billingPhone: user.phone,
+      planId: input.planId ?? null,
+      billingCycle: input.billingCycle ?? null,
+      listingId: input.listingId ?? null,
+      boostPackageId: input.boostPackageId ?? null,
+      expiresAt: new Date(input.paidAt.getTime() + 24 * 60 * 60 * 1000),
+      paidAt: input.paidAt,
+      createdAt: input.paidAt,
+      items: {
+        create: {
+          type: input.line.type,
+          description: input.line.description,
+          unitPrice: input.line.amount,
+          amount: input.line.amount,
+          refId: input.line.refId,
+          metadata: input.line.metadata,
+        },
+      },
+    },
+  });
+
+  const payment = await tx.payment.create({
+    data: {
+      transactionId: `PAY-${input.paidAt.getTime()}-${String(number).padStart(4, "0").slice(-4)}`,
+      invoiceId: invoice.id,
+      userId: input.userId,
+      amount: total,
+      currency: config.currency,
+      gateway: PaymentGateway.MOCK,
+      method: PaymentMethod.MOBILE_WALLET,
+      status: PaymentStatus.COMPLETED,
+      gatewayReference: `MOCK-DEMO-${invoice.id}`,
+      gatewayTransactionId: `MOCKTRX-${String(number).padStart(6, "0")}`,
+      paidAt: input.paidAt,
+      createdAt: input.paidAt,
+      metadata: { seeded: true },
+    },
+  });
+
+  await tx.invoice.update({
+    where: { id: invoice.id },
+    data: { paidPaymentId: payment.id },
+  });
+
+  return { invoice, payment };
+};
+
+export const seedDemoBilling = async (users: TDemoUsers) => {
+  const existing = await prisma.invoice.count({
+    where: { userId: { in: [users.seller.id, users.dealer.id] } },
+  });
+
+  if (existing > 0) {
+    console.log("Demo billing already exists. Skipping.");
+    return;
+  }
+
+  const [pro, dealerPlan, featured7] = await Promise.all([
+    prisma.plan.findUnique({ where: { code: "PRO" } }),
+    prisma.plan.findUnique({ where: { code: "DEALER" } }),
+    prisma.boostPackage.findFirst({
+      where: { type: BoostType.FEATURED, durationDays: 7 },
+    }),
+  ]);
+
+  if (!pro || !dealerPlan || !featured7) {
+    console.log(
+      "Default plans or boost packages are missing. Skipping demo billing.",
+    );
+    return;
+  }
+
+  const [sellerListings, dealerListings] = await Promise.all([
+    liveListingsOf(users.seller.id),
+    liveListingsOf(users.dealer.id),
+  ]);
+
+  const now = new Date();
+  const daysAgo = (days: number) =>
+    new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+
+  const welcome = await prisma.coupon.upsert({
+    where: { code: "WELCOME10" },
+    update: {},
+    create: {
+      code: "WELCOME10",
+      description: "10% off your first plan or boost",
+      discountType: CouponDiscountType.PERCENT,
+      value: 10,
+      maxDiscount: 500,
+      appliesTo: CouponScope.ALL,
+      maxRedemptions: 500,
+      perUserLimit: 1,
+      source: CouponSource.ADMIN,
+    },
+  });
+
+  await prisma.$transaction(
+    async (tx) => {
+      // ---- seller: Pro monthly, bought 10 days ago with WELCOME10 ----
+      const proPrice = Number(pro.priceMonthly);
+      const proDiscount = Math.round(proPrice * 0.1 * 100) / 100;
+      const proStart = daysAgo(10);
+
+      const sellerPlan = await seedPaidInvoice(tx, {
+        userId: users.seller.id,
+        purpose: InvoicePurpose.SUBSCRIPTION,
+        paidAt: proStart,
+        planId: pro.id,
+        billingCycle: BillingCycle.MONTHLY,
+        discount: proDiscount,
+        couponCode: welcome.code,
+        couponId: welcome.id,
+        line: {
+          type: InvoiceItemType.PLAN,
+          description: `${pro.name} plan, 1 month`,
+          amount: proPrice,
+          refId: pro.id,
+          metadata: { billingCycle: BillingCycle.MONTHLY, kind: "new" },
+        },
+      });
+
+      await tx.couponRedemption.create({
+        data: {
+          couponId: welcome.id,
+          userId: users.seller.id,
+          invoiceId: sellerPlan.invoice.id,
+          amount: proDiscount,
+          status: CouponRedemptionStatus.REDEEMED,
+          redeemedAt: proStart,
+        },
+      });
+
+      await tx.coupon.update({
+        where: { id: welcome.id },
+        data: { redemptionsCount: { increment: 1 } },
+      });
+
+      const sellerSub = await SubscriptionService.activateSubscriptionInTx(
+        tx,
+        {
+          userId: users.seller.id,
+          planId: pro.id,
+          billingCycle: BillingCycle.MONTHLY,
+          kind: "new",
+          pricePaid: proPrice - proDiscount,
+          startsAt: proStart,
+          endsAt: addMonths(proStart, 1),
+        },
+        proStart,
+      );
+
+      await tx.invoice.update({
+        where: { id: sellerPlan.invoice.id },
+        data: {
+          subscriptionId: sellerSub.subscription.id,
+          fulfilment: sellerSub.fulfilment,
+        },
+      });
+
+      // ---- dealer: Dealer yearly, bought 40 days ago ----
+      const dealerStart = daysAgo(40);
+      const dealerPrice = Number(dealerPlan.priceYearly);
+
+      const dealerInvoice = await seedPaidInvoice(tx, {
+        userId: users.dealer.id,
+        purpose: InvoicePurpose.SUBSCRIPTION,
+        paidAt: dealerStart,
+        planId: dealerPlan.id,
+        billingCycle: BillingCycle.YEARLY,
+        line: {
+          type: InvoiceItemType.PLAN,
+          description: `${dealerPlan.name} plan, 12 months`,
+          amount: dealerPrice,
+          refId: dealerPlan.id,
+          metadata: { billingCycle: BillingCycle.YEARLY, kind: "new" },
+        },
+      });
+
+      const dealerSub = await SubscriptionService.activateSubscriptionInTx(
+        tx,
+        {
+          userId: users.dealer.id,
+          planId: dealerPlan.id,
+          billingCycle: BillingCycle.YEARLY,
+          kind: "new",
+          pricePaid: dealerPrice,
+          startsAt: dealerStart,
+          endsAt: addMonths(dealerStart, 12),
+        },
+        dealerStart,
+      );
+
+      await tx.invoice.update({
+        where: { id: dealerInvoice.invoice.id },
+        data: {
+          subscriptionId: dealerSub.subscription.id,
+          fulfilment: dealerSub.fulfilment,
+        },
+      });
+
+      // this month's credits were refilled 10 days ago; one was spent below
+      await tx.subscription.update({
+        where: { id: dealerSub.subscription.id },
+        data: {
+          creditsResetAt: nextCreditReset(dealerStart, now),
+          topSearchCreditsLeft: Math.max(0, dealerPlan.topSearchCredits - 1),
+        },
+      });
+
+      // ---- seller: a paid Featured boost on the first live listing ----
+      const sellerListing = sellerListings[0];
+
+      if (sellerListing) {
+        const boughtAt = daysAgo(2);
+        const boostInvoice = await seedPaidInvoice(tx, {
+          userId: users.seller.id,
+          purpose: InvoicePurpose.BOOST,
+          paidAt: boughtAt,
+          listingId: sellerListing.id,
+          boostPackageId: featured7.id,
+          line: {
+            type: InvoiceItemType.BOOST,
+            description: `Featured boost, 7 days: "${sellerListing.title}"`,
+            amount: Number(featured7.price),
+            refId: featured7.id,
+            metadata: { boostType: BoostType.FEATURED, durationDays: 7 },
+          },
+        });
+
+        const boost = await BoostService.createBoostInTx(
+          tx,
+          {
+            listingId: sellerListing.id,
+            type: BoostType.FEATURED,
+            days: 7,
+            source: BoostSource.PURCHASE,
+            purchasedById: users.seller.id,
+            packageId: featured7.id,
+            invoiceId: boostInvoice.invoice.id,
+          },
+          boughtAt,
+        );
+
+        await tx.invoice.update({
+          where: { id: boostInvoice.invoice.id },
+          data: { fulfilment: { kind: "boost", boostId: boost.id } },
+        });
+      }
+
+      // ---- dealer: Top of search from a plan credit ----
+      const dealerListing = dealerListings[0];
+
+      if (dealerListing) {
+        await BoostService.createBoostInTx(
+          tx,
+          {
+            listingId: dealerListing.id,
+            type: BoostType.TOP_SEARCH,
+            days: config.boost_credit_days,
+            source: BoostSource.PLAN_CREDIT,
+            purchasedById: users.dealer.id,
+            subscriptionId: dealerSub.subscription.id,
+          },
+          daysAgo(1),
+        );
+      }
+
+      // ---- referrals: seller invited buyer2 (rewarded) and buyer (pending) ----
+      await tx.user.update({
+        where: { id: users.seller.id },
+        data: { referralCode: DEMO_REFERRAL_CODES.seller },
+      });
+
+      await tx.user.update({
+        where: { id: users.dealer.id },
+        data: { referralCode: DEMO_REFERRAL_CODES.dealer },
+      });
+
+      const rewardCoupon = await tx.coupon.create({
+        data: {
+          code: "REWARD-DEMO2026",
+          description: "Referral reward: Demo Buyer Two joined",
+          discountType: CouponDiscountType.FIXED,
+          value: config.referral_reward_amount,
+          appliesTo: CouponScope.ALL,
+          maxRedemptions: 1,
+          perUserLimit: 1,
+          endsAt: new Date(
+            now.getTime() + config.referral_coupon_days * 24 * 60 * 60 * 1000,
+          ),
+          source: CouponSource.REFERRAL,
+          ownerUserId: users.seller.id,
+        },
+      });
+
+      await tx.referral.create({
+        data: {
+          referrerId: users.seller.id,
+          refereeId: users.buyer2.id,
+          code: DEMO_REFERRAL_CODES.seller,
+          status: ReferralStatus.REWARDED,
+          qualifiedAt: daysAgo(3),
+          rewardedAt: daysAgo(3),
+          rewardCouponId: rewardCoupon.id,
+          createdAt: daysAgo(20),
+        },
+      });
+
+      await tx.referral.create({
+        data: {
+          referrerId: users.seller.id,
+          refereeId: users.buyer.id,
+          code: DEMO_REFERRAL_CODES.seller,
+          status: ReferralStatus.PENDING,
+          createdAt: daysAgo(5),
+        },
+      });
+    },
+    { maxWait: 10000, timeout: 30000 },
+  );
+
+  // (the seed has no Redis connection: the homepage cache refreshes within HOME_CACHE_SECONDS)
+  console.log(
+    "Demo billing created: Pro (seller) + Dealer (yearly) plans, 3 paid invoices, 2 boosts, WELCOME10, 2 referrals",
+  );
+};
+
+// ============================================
 // Runner
 // ============================================
 
@@ -1948,6 +2720,7 @@ const runSeed = async () => {
     await seedSampleListings();
     await seedDemoConversations();
     await seedFinancePartners();
+    await seedBillingCatalog();
 
     const users = await loadDemoUsers();
 
@@ -1962,6 +2735,8 @@ const runSeed = async () => {
       await seedDemoTestRides(users);
       await seedDemoSavedSearches(users);
       await seedDemoLoanLeads(users);
+      await seedDemoDealers(users);
+      await seedDemoBilling(users);
     } else {
       console.log("Some demo users are missing. Skipping demo activity.");
     }

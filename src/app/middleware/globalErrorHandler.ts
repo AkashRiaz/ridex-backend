@@ -53,7 +53,8 @@ export const globalErrorHandler = async (
     statusCode = httpStatus.BAD_REQUEST;
     errorMessage =
       err.code === "LIMIT_FILE_SIZE"
-        ? `File too large. Maximum size is ${config.max_upload_size_mb}MB`
+        ? // "file" is the CSV inventory upload (lib/multer.ts uploadCsv, 1 MB)
+          `File too large. Maximum size is ${err.field === "file" ? 1 : config.max_upload_size_mb}MB`
         : err.message;
   } else if (err instanceof SyntaxError && "body" in err) {
     statusCode = httpStatus.BAD_REQUEST;

@@ -22,6 +22,8 @@ import {
 } from "../module/notification/notification.interface";
 import { ILoanLeadPartnerEmailJob } from "../module/loanLead/loanLead.interface";
 import { LoanLeadService } from "../module/loanLead/loanLead.service";
+import { InvoiceService } from "../module/invoice/invoice.service";
+import { IInvoicePaidEmailJob } from "../module/payment/payment.interface";
 import { NotificationService } from "../module/notification/notification.service";
 import {
   DIGEST_COOLDOWN_SECONDS,
@@ -39,6 +41,7 @@ import { sendEmail } from "../utils/sendEmail";
  *   "notification"     one in-app notification mirrored to email
  *   "unread-messages"  delayed chat digest (one per conversation + recipient)
  *   "loan-lead-partner" a financing request sent to a finance partner
+ *   "invoice-paid"     the receipt for a paid invoice (sent whatever the settings)
  * Preferences are re-read when the job runs, so a user who switched
  * email off in the meantime gets nothing.
  */
@@ -217,6 +220,12 @@ export const processNotificationEmailJob = async (job: Job) => {
 
   if (job.name === "unread-messages") {
     return processUnreadMessagesEmail(job.data as IUnreadMessagesEmailJob);
+  }
+
+  if (job.name === "invoice-paid") {
+    return InvoiceService.sendInvoicePaidEmail(
+      (job.data as IInvoicePaidEmailJob).invoiceId,
+    );
   }
 
   if (job.name === "loan-lead-partner") {

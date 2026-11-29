@@ -1,0 +1,64 @@
+model Coupon {
+  id String @id @default(uuid())
+
+  // stored uppercase
+  code String @unique
+
+  description String @default("")
+
+  discountType CouponDiscountType
+
+  // percent (1-100) or a fixed amount
+  value Decimal @db.Decimal(12, 2)
+
+  // cap for percent coupons
+  maxDiscount Decimal? @db.Decimal(12, 2)
+
+  // smallest invoice subtotal it applies to
+  minAmount Decimal? @db.Decimal(12, 2)
+
+  appliesTo CouponScope @default(ALL)
+
+  // empty = every plan (subscription coupons)
+  planIds String[] @default([])
+
+  startsAt DateTime?
+
+  endsAt DateTime?
+
+  // null = unlimited
+  maxRedemptions Int?
+
+  perUserLimit Int @default(1)
+
+  // reserved + redeemed (released ones are given back)
+  redemptionsCount Int @default(0)
+
+  isActive Boolean @default(true)
+
+  source CouponSource @default(ADMIN)
+
+  // personal coupon: only this user can use it (referral rewards)
+  ownerUserId String?
+
+  createdById String?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  owner User? @relation("OwnedCoupons", fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  redemptions CouponRedemption[]
+
+  invoices Invoice[]
+
+  referralRewards Referral[] @relation("ReferralRewardCoupon")
+
+  referralWelcomes Referral[] @relation("ReferralWelcomeCoupon")
+
+  @@index([isActive])
+  @@index([ownerUserId])
+  @@index([source])
+  @@map("coupons")
+}

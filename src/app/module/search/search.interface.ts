@@ -48,7 +48,10 @@ export interface IResolvedSearchFilters {
 export interface ISearchListingsInput extends IResolvedSearchFilters {
   // restrict to these listings (alert matching checks one listing at a time)
   listingIds?: string[];
-  sortBy: TSearchSort;
+  // only listings with a TOP_SEARCH boost running at this time (sponsored slots)
+  topSearchAt?: Date;
+  // "random": rotation among sponsored listings
+  sortBy: TSearchSort | "random";
   limit: number;
   skip: number;
 }

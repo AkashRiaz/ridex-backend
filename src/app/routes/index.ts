@@ -5,6 +5,7 @@ import { BrandRoutes } from "../module/brand/brand.route";
 import { ChatRoutes } from "../module/chat/chat.route";
 import { CompareRoutes } from "../module/compare/compare.route";
 import { DashboardRoutes } from "../module/dashboard/dashboard.route";
+import { DealerRoutes } from "../module/dealer/dealer.route";
 import { ListingRoutes } from "../module/listing/listing.route";
 import { NotificationRoutes } from "../module/notification/notification.route";
 import { OfferRoutes } from "../module/offer/offer.route";
@@ -15,6 +16,7 @@ import { ReportRoutes } from "../module/report/report.route";
 import { ReviewRoutes } from "../module/review/review.route";
 import { SavedSearchRoutes } from "../module/savedSearch/savedSearch.route";
 import { FinancePartnerRoutes } from "../module/financePartner/financePartner.route";
+import { LeadRoutes } from "../module/lead/lead.route";
 import { LoanLeadRoutes } from "../module/loanLead/loanLead.route";
 import { TestRideRoutes } from "../module/testRide/testRide.route";
 import { SearchRoutes } from "../module/search/search.route";
@@ -24,6 +26,13 @@ import { VehicleModelRoutes } from "../module/vehicleModel/vehicleModel.route";
 import { VehicleTypeRoutes } from "../module/vehicleType/vehicleType.route";
 import { VerificationRoutes } from "../module/verification/verification.route";
 import { WishlistRoutes } from "../module/wishlist/wishlist.route";
+import { BoostRoutes } from "../module/boost/boost.route";
+import { CouponRoutes } from "../module/coupon/coupon.route";
+import { InvoiceRoutes } from "../module/invoice/invoice.route";
+import { PaymentRoutes } from "../module/payment/payment.route";
+import { PlanRoutes } from "../module/plan/plan.route";
+import { ReferralRoutes } from "../module/referral/referral.route";
+import { SubscriptionRoutes } from "../module/subscription/subscription.route";
 
 const router = Router();
 
@@ -62,6 +71,16 @@ const moduleRoutes: TModuleRoute[] = [
   { path: "/saved-searches", route: SavedSearchRoutes },
   { path: "/finance-partners", route: FinancePartnerRoutes },
   { path: "/loan-leads", route: LoanLeadRoutes },
+  { path: "/dealers", route: DealerRoutes },
+  { path: "/leads", route: LeadRoutes },
+  // billing (Phase 2 · Part 5)
+  { path: "/plans", route: PlanRoutes },
+  { path: "/subscriptions", route: SubscriptionRoutes },
+  { path: "/boosts", route: BoostRoutes },
+  { path: "/invoices", route: InvoiceRoutes },
+  { path: "/payments", route: PaymentRoutes },
+  { path: "/coupons", route: CouponRoutes },
+  { path: "/referrals", route: ReferralRoutes },
 ];
 
 moduleRoutes.forEach((moduleRoute) => {

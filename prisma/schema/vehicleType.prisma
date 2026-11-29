@@ -33,6 +33,8 @@ model VehicleType {
 
   savedSearches SavedSearch[]
 
+  inventoryImports InventoryImport[]
+
   @@index([isActive])
   @@index([sortOrder])
   @@map("vehicle_types")

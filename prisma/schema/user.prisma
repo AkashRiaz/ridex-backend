@@ -70,6 +70,12 @@ model User {
   dealerVerifiedAt DateTime?
 
   // ============================================
+  // Referrals (created on first visit to the referral page)
+  // ============================================
+
+  referralCode String? @unique
+
+  // ============================================
   // Soft delete & timestamps
   // ============================================
 
@@ -136,6 +142,38 @@ model User {
   savedSearches SavedSearch[]
 
   loanLeads LoanLead[]
+
+  // ---- dealer (Phase 2 · Part 4) ----
+  dealer Dealer? @relation("DealerOwner")
+
+  staffMembership DealerStaff? @relation("StaffMembership")
+
+  dealerFollows DealerFollower[]
+
+  inventoryImports InventoryImport[]
+
+  buyerLeads Lead[] @relation("BuyerLeads")
+
+  assignedLeads Lead[] @relation("AssignedLeads")
+
+  leadActivities LeadActivity[] @relation("LeadActivities")
+
+  // ---- billing (Phase 2 · Part 5) ----
+  subscriptions Subscription[]
+
+  invoices Invoice[]
+
+  payments Payment[]
+
+  boostsPurchased ListingBoost[] @relation("BoostsPurchased")
+
+  ownedCoupons Coupon[] @relation("OwnedCoupons")
+
+  couponRedemptions CouponRedemption[]
+
+  referralsMade Referral[] @relation("ReferralsMade")
+
+  referredBy Referral? @relation("ReferredBy")
 
   @@index([email])
   @@index([phone])

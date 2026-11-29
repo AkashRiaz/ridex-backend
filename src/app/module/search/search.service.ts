@@ -9,6 +9,7 @@ import { redisClient } from "../../lib/redis";
 import { AppError } from "../../utils/AppError";
 import { listingCardInclude, toListingCard } from "../listing/listing.service";
 import { parseAttributes } from "../vehicleType/vehicleType.utils";
+import { mergeFeaturedIds, shuffle } from "../boost/boost.utils";
 import {
   SearchFiltersQueryZodSchema,
   SearchListingsQueryZodSchema,
@@ -179,6 +180,23 @@ const searchListings = async (rawQuery: Record<string, unknown>) => {
 
   if (rows.length === 0) return emptyResult(page, limit);
 
+  const [data, sponsored] = await Promise.all([
+    toCardsInOrder(rows),
+    page === 1 ? getSponsoredListings(filters) : Promise.resolve([]),
+  ]);
+
+  return {
+    data,
+    meta: {
+      ...queryBuilder.buildMeta(page, limit, Number(rows[0].total)),
+      // paid TOP_SEARCH listings matching the same filters, shown above page 1
+      sponsored,
+    },
+  };
+};
+
+// cards in the SQL order, with the distance when searching near a point
+const toCardsInOrder = async (rows: TSearchRow[]) => {
   const listings = await prisma.listing.findMany({
     where: { id: { in: rows.map((row) => row.id) } },
     include: listingCardInclude,
@@ -186,20 +204,42 @@ const searchListings = async (rawQuery: Record<string, unknown>) => {
 
   const byId = new Map(listings.map((listing) => [listing.id, listing]));
 
-  return {
-    data: rows
-      .map((row) => {
-        const listing = byId.get(row.id);
-        return listing
-          ? toListingCard(
-              listing,
-              row.distance === null ? null : Math.round(row.distance * 10) / 10,
-            )
-          : null;
-      })
-      .filter((card) => card !== null),
-    meta: queryBuilder.buildMeta(page, limit, Number(rows[0].total)),
-  };
+  return rows
+    .map((row) => {
+      const listing = byId.get(row.id);
+      return listing
+        ? toListingCard(
+            listing,
+            row.distance === null ? null : Math.round(row.distance * 10) / 10,
+          )
+        : null;
+    })
+    .filter((card) => card !== null);
+};
+
+/*
+ * Up to SPONSORED_SEARCH_SLOTS boosted listings that match the search,
+ * in random order so every paying seller gets seen. Organic results and
+ * pagination are untouched (a sponsored listing can also appear below).
+ */
+const getSponsoredListings = async (filters: IResolvedSearchFilters) => {
+  if (config.sponsored_search_slots <= 0) return [];
+
+  const rows = await prisma.$queryRaw<TSearchRow[]>(
+    buildSearchSql({
+      ...filters,
+      topSearchAt: new Date(),
+      sortBy: "random",
+      limit: config.sponsored_search_slots,
+      skip: 0,
+    }),
+  );
+
+  if (rows.length === 0) return [];
+
+  const cards = await toCardsInOrder(rows);
+
+  return cards.map((card) => ({ ...card, isSponsored: true }));
 };
 
 /*
@@ -442,7 +482,20 @@ const getFeaturedListings = async (now: Date) => {
     publishedAt: item.approvedAt ?? item.createdAt,
   }));
 
-  const rankedIds = rankFeaturedListings(candidates, FEATURED_LIMIT, now);
+  const organicIds = rankFeaturedListings(candidates, FEATURED_LIMIT, now);
+
+  // paid FEATURED boosts fill the row first, rotated within each cache window
+  const boosted = await prisma.listing.findMany({
+    where: { ...PUBLIC_LISTING, featuredUntil: { gt: now } },
+    select: { id: true },
+    take: 100,
+  });
+
+  const rankedIds = mergeFeaturedIds(
+    shuffle(boosted.map((item) => item.id)),
+    organicIds,
+    FEATURED_LIMIT,
+  );
 
   const listings = await prisma.listing.findMany({
     where: { id: { in: rankedIds } },
@@ -627,6 +680,18 @@ const getHomeData = async (): Promise<IHomeData> => {
   }
 
   return result;
+};
+
+/*
+ * A featured boost started or ended early: rebuild the homepage on the next visit.
+ * A failure only means the old featured row stays up to HOME_CACHE_SECONDS.
+ */
+export const invalidateHomeCache = async () => {
+  try {
+    await redisClient.del(HOME_CACHE_KEY);
+  } catch (error) {
+    console.error("Home cache invalidation failed:", error);
+  }
 };
 
 export const SearchService = {

@@ -1,0 +1,31 @@
+model PaymentWebhookEvent {
+  id String @id @default(uuid())
+
+  gateway PaymentGateway
+
+  // unique per gateway: a redelivered event is recognised and skipped
+  eventId String
+
+  paymentId String?
+
+  payload Json
+
+  signatureValid Boolean
+
+  status WebhookEventStatus @default(RECEIVED)
+
+  error String?
+
+  processedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@unique([gateway, eventId])
+  @@index([status])
+  @@index([paymentId])
+  @@map("payment_webhook_events")
+}

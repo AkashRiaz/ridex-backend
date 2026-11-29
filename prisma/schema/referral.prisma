@@ -1,0 +1,47 @@
+model Referral {
+  id String @id @default(uuid())
+
+  referrerId String
+
+  // one referrer per user
+  refereeId String @unique
+
+  // the code used at sign-up
+  code String
+
+  status ReferralStatus @default(PENDING)
+
+  // the referee's first completed payment
+  qualifyingPaymentId String?
+
+  qualifiedAt DateTime?
+
+  rewardedAt DateTime?
+
+  rejectedAt DateTime?
+
+  rejectReason String?
+
+  // personal coupon for the referrer
+  rewardCouponId String? @unique
+
+  // welcome coupon for the new user
+  welcomeCouponId String? @unique
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  referrer User @relation("ReferralsMade", fields: [referrerId], references: [id], onDelete: Cascade)
+
+  referee User @relation("ReferredBy", fields: [refereeId], references: [id], onDelete: Cascade)
+
+  rewardCoupon Coupon? @relation("ReferralRewardCoupon", fields: [rewardCouponId], references: [id], onDelete: SetNull)
+
+  welcomeCoupon Coupon? @relation("ReferralWelcomeCoupon", fields: [welcomeCouponId], references: [id], onDelete: SetNull)
+
+  @@index([referrerId, status])
+  @@index([status])
+  @@index([createdAt])
+  @@map("referrals")
+}

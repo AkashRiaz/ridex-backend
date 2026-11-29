@@ -68,6 +68,15 @@ model Listing {
 
   viewsCount Int @default(0)
 
+  // ============================================
+  // Boosts: end of the running (and queued) boosts of each type.
+  // Kept in sync by the boost service; "boosted" means > now.
+  // ============================================
+
+  featuredUntil DateTime?
+
+  topSearchUntil DateTime?
+
   // title + brand + model + year + location + spec labels (kept in sync by the service)
   searchText String @default("")
 
@@ -112,7 +121,15 @@ model Listing {
 
   loanLeads LoanLead[]
 
+  leads Lead[]
+
+  boosts ListingBoost[]
+
+  invoices Invoice[]
+
   @@index([status])
+  @@index([featuredUntil])
+  @@index([topSearchUntil])
   @@index([sellerId])
   @@index([vehicleTypeId])
   @@index([brandId])

@@ -1,0 +1,48 @@
+model Plan {
+  id String @id @default(uuid())
+
+  // stable key used by code and seeds: FREE, PRO, DEALER_STARTER, DEALER
+  code String @unique
+
+  name String
+
+  description String @default("")
+
+  audience PlanAudience
+
+  priceMonthly Decimal @default(0) @db.Decimal(12, 2)
+
+  priceYearly Decimal @default(0) @db.Decimal(12, 2)
+
+  // PENDING + APPROVED listings at once
+  maxActiveListings Int
+
+  // granted every billing month while the subscription is active
+  featuredCredits Int @default(0)
+
+  topSearchCredits Int @default(0)
+
+  // dealer plans only; null falls back to DEALER_MAX_STAFF
+  maxDealerStaff Int?
+
+  // bullet points for the pricing page: ["Verified badge", ...]
+  perks Json @default("[]")
+
+  // the free fallback for its audience (one per audience, never sold)
+  isDefault Boolean @default(false)
+
+  isActive Boolean @default(true)
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  invoices Invoice[]
+
+  @@index([audience, isActive])
+  @@map("plans")
+}

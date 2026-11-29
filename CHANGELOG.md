@@ -1,5 +1,241 @@
 # Changelog
 
+## [0.16.0] — Phase 2 · Part 5a: plans, subscriptions, boosts, payments, coupons and referrals (2026-11-29)
+
+### Added
+- **Buying anything takes two steps:**
+  1. `POST /invoices` prices the purchase on the server and reserves the coupon.
+  2. `POST /payments/checkout` sends the customer to the gateway.
+
+  The client never sends an amount.
+- **`plan` module** (`/api/v1/plans`): admins configure the Free, Pro and Dealer plans.
+  - Each plan has an audience (SELLER or DEALER), a monthly and a yearly price, an active-listing limit, monthly Featured and Top-of-search credits, a staff limit for dealers, perks and a sort order.
+  - One default plan per audience. A default plan must be free and has no credits; making a plan the default demotes the old one.
+  - A plan someone bought can't be deleted (409); deactivate it instead.
+  - Public `GET /` and `GET /:id` return active plans with `yearlySavingPercent`. Admins get `GET /admin` plus create, edit and delete.
+- **`subscription` module** (`/api/v1/subscriptions`). Billing is prepaid with no auto-debit.
+  - Buying a plan does one of four things:
+    - **new:** starts now
+    - **renewal** (same plan): adds a period after the current end; the billing cycle may change
+    - **upgrade** (pricier, compared month for month): starts now; the unused time of the old plan appears as a `PRORATION_CREDIT` line
+    - **downgrade:** a SCHEDULED subscription that starts when the current one ends
+  - Nothing can be bought while a downgrade is waiting to start.
+  - `GET /me` returns the plan in effect, active listings against the limit, staff seats, credits and anything scheduled. Dealer staff see their dealer's plan.
+  - `GET /me/history`. `POST /me/cancel` and `/me/resume` turn the renewal reminder off and on; the plan keeps running to its end either way.
+  - **Admin:**
+    - `GET /`, `GET /:id`
+    - `POST /admin/grant` gives a free period. The same plan extends the current period; another plan replaces it now.
+    - `PATCH /:id/admin/cancel` ends a subscription now. A downgrade waiting behind it starts at once.
+  - **Credits** refill on the same day every month, yearly plans included. Unused credits don't roll over.
+  - **Fallback:** without a paid plan a user is on the default plan of their audience. If no plans exist yet, built-in fallback limits apply (Free: 3 listings; Dealer Starter: 10 listings and 2 staff).
+- **`boost` module** (`/api/v1/boosts`):
+  - **FEATURED** listings come first in the homepage featured row, shuffled each cache window, and get an `isFeatured` badge on cards.
+  - **TOP_SEARCH** listings fill up to `SPONSORED_SEARCH_SLOTS` (default 3) random slots that match the search, returned in `meta.sponsored` on page 1 of `GET /search/listings`. Organic order and pagination don't change.
+  - Boosts can only be bought for live listings. A new boost of a type that is already running is queued after it (at most `BOOST_MAX_DAYS_AHEAD` days ahead), so paid time never overlaps.
+  - `Listing.featuredUntil` and `topSearchUntil` store the end of each boost run. Search and the homepage compare them with the current time, so a boost ends on time even if the cron runs late.
+  - **Packages:** public `GET /packages`; admins get `GET /packages/admin` plus create, edit and delete.
+  - **Sellers:**
+    - `POST /apply-credit` spends one plan credit on a `BOOST_CREDIT_DAYS` boost.
+    - `GET /me` lists their boosts.
+    - `GET /listing/:listingId` returns the current boost windows and the listing's boost history.
+    - Dealer managers can do the same for the dealer's listings.
+  - **Admin:** `GET /` (moderators too), with a `needsReview` filter. `PATCH /:id/admin/cancel` ends a boost and moves queued boosts of the same type earlier by its unused time.
+  - If the listing is no longer live when the payment lands, the boost still runs and is flagged `needsReview` so an admin can decide on a refund.
+- **`invoice` module** (`/api/v1/invoices`):
+  - Invoice numbers are sequential (`INV-2026-000123`), drawn with `nextval()` before the insert.
+  - **Totals:** a negative line for a proration credit, then the coupon discount, then `VAT_PERCENT` on what remains.
+  - The coupon code and billing details are copied onto the invoice, so later edits don't change it.
+  - An unpaid invoice expires after `INVOICE_EXPIRY_HOURS`, which also releases its coupon. A user can hold at most `INVOICE_MAX_OPEN` unpaid invoices.
+  - A new checkout for the same thing replaces the older unpaid invoice. The API refuses (409) while that invoice's payment may still be going through.
+  - **Endpoints:**
+    - `POST /` creates an invoice; `GET /me` lists your own.
+    - `POST /quote` takes the same body (coupon optional) and returns the price and what the purchase does, without reserving anything. The checkout dialog uses it.
+    - `GET /:id` returns items, payments and the issuer.
+    - `POST /:id/cancel` cancels an unpaid invoice.
+    - Admins get `GET /`, with `meta.paidTotal`.
+  - Dealer managers can buy boosts for the dealer and see the dealer's boost invoices, but not its plan invoices.
+- **`payment` module** (`/api/v1/payments`), with one adapter per gateway in `module/payment/adapters/`. Each adapter implements `createCheckout`, `parseCallback`, `verifyPayment`, `parseWebhook` and `refund`.
+  - **bKash:** tokenized checkout ported from the reference, with the token cache in `lib/bkash.ts`. A callback executes the payment; a repeated callback falls back to a status query. Refunds go through the refund API.
+  - **SSLCommerz:** cards, mobile wallets and internet banking (`lib/sslcommerz.ts`).
+    - Checkout is a hosted session. The page can be narrowed to the chosen method.
+    - The customer's return POST is checked with the validation API.
+    - The IPN webhook is checked with the `verify_sign` / `verify_key` md5 signature.
+    - A transaction query is used for reconciling, and refunds use the refund API.
+  - **MOCK:** a test gateway for development and tests that keeps its state in Redis. The frontend page `/payment/mock` calls `POST /mock/:paymentId/complete`. It is never enabled when `NODE_ENV=production`.
+  - **INTERNAL:** an invoice with nothing to pay (for example a 100% coupon) completes at once without a gateway.
+  - **Callbacks** (`GET|POST /callback/:gateway`) never trust the URL parameters. The API verifies with the gateway server to server, then redirects to `FRONTEND_URL/payment/success|failed|cancel|pending`.
+  - **Webhooks** (`POST /webhooks/:gateway`): the signature is checked, each `(gateway, eventId)` is stored once in `PaymentWebhookEvent` (a repeat returns `duplicate: true`), and the payment is verified like a callback. A failed event gets a non-2xx response so the gateway retries.
+  - **Idempotency:**
+    - **Checkout key:** an `Idempotency-Key` header (unique per account) returns the same checkout for a retry, and a 422 when the same key is sent with a different body. A short Redis lock stops two concurrent clicks.
+    - **Resuming:** an unfinished checkout on the same gateway and method is resumed rather than opening a second one.
+    - **Completion** runs under a per-invoice lock and re-checks the state, so a repeated callback, webhook or sweep changes nothing.
+  - **Money that can't be applied:** a duplicate payment, an amount that doesn't match, or an invoice cancelled before the money arrived.
+    - The payment is still marked COMPLETED (the gateway took the money) and flagged `needsReview`; `failureReason` holds the reason.
+    - Admins are notified (`PAYMENT_NEEDS_REVIEW`).
+  - **Refunds:** `POST /:id/refund` is for SUPER_ADMIN. It is a full refund through the gateway, inside a per-payment lock. With `revokeBenefits`, the default, it also undoes what the invoice did, using the record saved in `Invoice.fulfilment`:
+    - a renewal loses the period it added
+    - a new plan or upgrade is cancelled, and a refunded upgrade restores the plan it replaced for its remaining time
+    - a boost is cancelled
+  - **Other endpoints:**
+    - `GET /gateways` (public): enabled gateways and their methods
+    - `GET /my-payments`
+    - `GET /all-payments` (admin): with `meta.collectedTotal` and a `needsReview` filter
+    - `GET /:id`
+  - Zero-amount INTERNAL payments are left out of "my payments".
+- **`coupon` module** (`/api/v1/coupons`):
+  - **Discounts:** PERCENT (optionally capped by `maxDiscount`) or FIXED, never more than the amount.
+  - **Rules:** applies to ALL, SUBSCRIPTION or BOOST, optionally to certain plans only, with start and end dates, a minimum amount, a total use limit and a per-user limit.
+  - **Reservation:** a coupon is reserved when the invoice is created (under a per-coupon lock), redeemed when it's paid, and released when the invoice is cancelled or expires.
+  - Personal coupons from referrals respond like unknown codes to everyone else.
+  - `POST /validate` takes the same body as `POST /invoices` plus `couponCode` and returns the full quote without reserving anything.
+  - **Admin:** list, get (with stats), uses, create, edit and delete. The code and discount type can't be changed, referral coupons can't be edited, and a used coupon can't be deleted.
+- **`referral` module** (`/api/v1/referrals`):
+  - Every user gets a referral code (`User.referralCode`) the first time they open `GET /me`. That endpoint also returns the share link `/register?ref=CODE`, counts, reward coupons, and the people referred (names shortened).
+  - `POST /auth/register` accepts an optional `referralCode`. An unknown code, the user's own code or an inactive referrer is ignored and never blocks sign-up. A valid code gives the new user a personal welcome coupon (`REFERRAL_WELCOME_PERCENT`).
+  - The new user's first paid payment gives the referrer a personal FIXED coupon (`REFERRAL_REWARD_AMOUNT`, valid `REFERRAL_COUPON_DAYS`).
+  - A referrer earns at most `REFERRAL_MAX_REWARDS_PER_MONTH` rewards per 30 days. Referrals over the cap are marked QUALIFIED but not rewarded.
+  - **Admin:** `GET /` and `PATCH /:id/admin/reject`, which also switches off the unused welcome coupon.
+- **Plan limits now apply:**
+  - Submitting or renewing a listing checks the plan's active-listing limit (PENDING + APPROVED) under a per-seller lock, and returns 409 with an upgrade hint when the limit is reached. Listings already over the limit stay live.
+  - Dealer staff seats come from `plan.maxDealerStaff`, falling back to `DEALER_MAX_STAFF`.
+- **Cards and detail:** `isFeatured` on listing cards and the listing detail, and `isSponsored` on the sponsored slots.
+- **Events and notifications:**
+  - New `BILLING` category: in-app is always on; email can be turned off.
+  - **Events:**
+    - `payment.completed`, `payment.failed`, `payment.refunded`, `payment.needsReview`
+    - `subscription.activated`, `.expiring`, `.expired`, `.cancelled`
+    - `boost.activated`, `.expiring`, `.expired`, `.cancelled`
+    - `referral.rewarded`
+  - A cancelled checkout sends no message.
+  - **Receipt email:** the `invoice-paid` job on the notification-email queue sends `invoice-paid.ejs` to the verified billing email, whatever the notification settings.
+- **Hourly cron `sweepBilling` (:45):**
+  - expires plans and starts downgrades waiting behind them
+  - refills credits and sends renewal reminders (`SUBSCRIPTION_REMINDER_DAYS`)
+  - expires boosts and sends "ends tomorrow" notices
+  - cancels expired invoices
+  - **Reconciles payments:** a PROCESSING payment older than `PAYMENT_PENDING_TIMEOUT_MINUTES` is checked with the gateway; it is FAILED after 24h, or after 15 minutes if the checkout never reached the gateway.
+- **Dashboard:**
+  - The seller and dealer overview gets a `plan` block: plan, limit used, credits and running boosts.
+  - The admin overview gets a `billing` block: collected and refunded amounts, change against the previous period, active subscriptions by plan, boosts sold, payments needing review and unpaid invoices.
+- **Migration:** `billing_plans_payments` (additive only). It adds:
+  - **Tables:** `plans`, `subscriptions`, `boost_packages`, `listing_boosts`, `invoices`, `invoice_items`, `payments`, `payment_webhook_events`, `coupons`, `coupon_redemptions`, `referrals`
+  - **Columns:** `Listing.featuredUntil` / `topSearchUntil`, `User.referralCode`
+  - **Enums:** the new billing enums, the `REFUND` audit action, the `BILLING` category and 11 notification types
+- **Seed:**
+  - **On every boot:** the default catalog is created only while the tables are empty, so admin edits are kept.
+    - Plans: Free (3 listings), Pro (৳499 a month / ৳4,990 a year, 15 listings, 2 + 2 credits), Dealer Starter (10 listings, 2 staff) and Dealer (৳2,499 / ৳24,990, 200 listings, 10 staff, 10 + 10 credits)
+    - Four boost packages: Featured or Top of search, 7 or 15 days
+  - **`npm run seed`** adds:
+    - the coupon `WELCOME10`
+    - a Pro monthly subscription for the seller (paid with WELCOME10) and a Dealer yearly subscription for the dealer
+    - three paid MOCK invoices
+    - a paid Featured boost and a Top-of-search boost bought with a credit
+    - referral codes `SELLER01` and `DEALER01`, with one rewarded and one pending referral
+- **Postman:** Plans (6), Subscriptions (8), Boosts (10), Invoices (7), Payments (10, including a signed mock webhook and an idempotent retry), Coupons (7) and Referrals (3), plus 13 variables.
+- **Tests:**
+  - `payment.rules`: totals, invoice numbers, the completion decision, idempotency keys, gateway status mapping, SSLCommerz and mock signatures, validation
+  - `subscription.rules`: month maths, plan changes, proration, purchased periods, the listing limit, reminders, plan rules
+  - `boost.rules`: windows, eligibility, unused time, featured merge
+  - `coupon.rules`: discounts, every eligibility rule, validation
+  - `referral.rules`: codes, attach, reward decision, register schema
+- **Env:**
+  - Billing: `VAT_PERCENT`, `INVOICE_EXPIRY_HOURS`, `INVOICE_MAX_OPEN`, `BOOST_CREDIT_DAYS`, `BOOST_MAX_DAYS_AHEAD`, `SPONSORED_SEARCH_SLOTS`, `SUBSCRIPTION_REMINDER_DAYS`
+  - Referrals: `REFERRAL_REWARD_AMOUNT`, `REFERRAL_WELCOME_PERCENT`, `REFERRAL_COUPON_DAYS`, `REFERRAL_MAX_REWARDS_PER_MONTH`
+  - Gateways: `PAYMENT_GATEWAYS` (default `mock`), `PAYMENT_PENDING_TIMEOUT_MINUTES`, `BKASH_*`, `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE`, `MOCK_PAYMENT_WEBHOOK_SECRET`
+- **No new packages:** gateways are called with `fetch` and signatures use `node:crypto`.
+
+### Changed
+- `app.ts`:
+  - `express.json` and `urlencoded` keep `req.rawBody` for webhook signatures.
+  - `/api/v1/payments/callback/*` and `/webhooks/*` bypass the CORS whitelist (no CORS headers, not rejected), because SSLCommerz posts its return form from its own origin.
+- `GET /search/home`: paid FEATURED listings fill the featured row first, then the organic ranking.
+- The demo dealer's staff limit now comes from its plan.
+
+### Fixed
+- `parseBkashPaymentDate` (copied from the reference) only fixed the milliseconds. V8 can't parse the ` GMT+0600` suffix either, so every bKash `paidAt` fell back to the current time. The suffix is now turned into `+06:00`.
+
+## [0.15.0] — Phase 2 · Part 4a: dealer storefronts and lead CRM (2026-11-24)
+
+### Added
+- **`dealer` module** (`/api/v1/dealers`): one storefront per DEALER user (`Dealer` model). Listings stay owned by the dealer (`Listing.sellerId`), and the storefront's rating and "verified dealer" badge come from the owner's account.
+  - **Public:**
+    - `GET /` lists storefronts. Filters: search, division, district, `verified=true`. Sort: followers, rating, name or newest.
+    - `GET /:slug` returns the storefront: profile, opening hours with `isOpenNow`, rating, badges, stats, and `isFollowing` / `isOwnTeam` for the viewer.
+    - `GET /:slug/listings` returns live listings only, with filters, sorting and brand chips (`meta.brands`).
+    - `GET /:slug/reviews` returns the owner's seller reviews with the rating summary.
+    - A storefront is public while an admin hasn't suspended it and the owner is ACTIVE. The dealer's own team and platform staff can still preview it (`isPublic: false`).
+  - **Followers:** `POST` / `DELETE /:slug/follow` are idempotent, and the owner and their staff can't follow (400). `GET /me/following` lists the dealers a user follows. `GET /me/followers` (dealer, manager) shows names and districts only.
+  - **Storefront settings:**
+    - `POST /me` creates the storefront and `PATCH /me` edits it (dealer only, multipart `data` + `logo` / `cover`). `GET /me` works for the dealer and their staff.
+    - The slug is generated from the business name and can be changed. Reserved words and the app name are refused, and an old link stops working after a change.
+    - Opening hours: one row per open day in local `TIMEZONE` time. The location must be a valid district.
+  - **Staff accounts** (`DealerStaff`, roles `MANAGER` | `SALES`):
+    - `GET /me/staff` for the dealer and managers. `POST`, `PATCH /:id` and `DELETE /:id` for the dealer only.
+    - Adding staff creates a `DEALER_STAFF` user with a temporary password (`dealer-staff-invite.ejs`). They must change it at first login.
+    - At most `DEALER_MAX_STAFF` accounts (default 10), checked under an advisory lock.
+    - Deactivating a member sets the account INACTIVE, revokes its refresh tokens and unassigns its open leads. Removing a member also soft-deletes the account and frees the seat.
+  - **Inventory:** `GET /me/inventory` lists all the dealer's listings by status, with open leads per listing. Sales staff get it read-only.
+  - **CSV bulk upload** (dealer and managers):
+    - `GET /me/imports/template?vehicleTypeId=` downloads a header-only CSV: fixed listing columns, then one `spec.<key>` column per attribute of that vehicle type.
+    - `GET /me/imports/columns` returns the column guide for the upload page.
+    - `POST /me/imports` takes a `.csv` file (max 1 MB and `INVENTORY_IMPORT_MAX_ROWS` rows, default 500). It checks every row and saves a **VALIDATED** preview with errors per row; nothing is created yet. Unknown, missing or repeated columns get a 400.
+    - Row rules: brand and model match by name or slug, prices may include commas or "৳", yes/no fields accept the common spellings, and option labels map to option values.
+    - An empty district falls back to the storefront's. Required specs may be missing: drafts are checked on submit, like the wizard.
+    - `imageUrls` takes up to 10 `https` links. Cloudinary fetches them (`uploadUrlToCloudinary`), so the server never downloads user URLs.
+    - `POST /me/imports/:id/confirm` queues the new `inventory-import` job, which creates one **DRAFT** listing per row, each in its own transaction. A failed image link is a warning, not a failed row. The uploader is notified when the job finishes.
+    - `GET /me/imports` and `GET /me/imports/:id` show the history and details.
+  - **Admin:** `GET /admin` (super admin, admin, moderator) and `PATCH /:id/admin/status` (suspend or restore; suspending needs a reason). The owner is notified either way.
+- **`lead` module** (`/api/v1/leads`): the dealer's mini CRM (`Lead` + `LeadActivity`).
+  - **Pipeline:** `NEW → CONTACTED → TEST_RIDE → SOLD`.
+    - A lead can go to SOLD or LOST from any open stage. A walk-in buyer can buy on the spot.
+    - TEST_RIDE can step back to CONTACTED, and LOST → CONTACTED reopens a lead (owner or manager only).
+    - LOST needs a reason. SOLD records a price, which defaults to the listing price.
+    - Each stage has its own timestamp. Writes are status-guarded (409).
+  - **Visibility:** the dealer and managers see every lead. Sales staff see only the leads assigned to them; anything else is a 404.
+  - **Endpoints:**
+    - `POST /` adds a manual lead (PHONE, WALK_IN or OTHER; a phone or email is required). Sales staff are assigned the leads they add.
+    - `GET /` lists leads with filters for status (or OPEN / CLOSED), source, assignee (`me`, `none` or an id), listing, follow-up (due or scheduled) and search. `meta.statusCounts` gives the tab counts.
+    - `GET /board` returns five columns of 20 cards each. SOLD and LOST show the last 30 days.
+    - `GET /summary` feeds the sidebar badge and tiles. `GET /assignees` lists who a lead can be assigned to.
+    - `GET /:id` returns the lead with its timeline and the viewer's permissions.
+    - `PATCH /:id` edits contact details, the listing and the follow-up. `PATCH /:id/status` and `PATCH /:id/assign` (dealer, manager) change the stage and the assignee.
+    - `POST /:id/activities` adds a note or logs a call. `DELETE /:id` (dealer only) works for manual leads only.
+  - **Automatic leads** (`events/leadHandlers.ts`): a buyer's first message, offer or test ride request on a dealer listing creates a lead. If an open lead already exists, the activity is added to its timeline instead, under an advisory lock (one open lead per dealer, buyer and listing).
+    - A test ride request moves NEW or CONTACTED leads to TEST_RIDE.
+    - A chat within 30 days of a closed lead doesn't open a new one. An offer or test ride always does.
+    - Chat is checked once per thread per day (Redis), so ordinary messages never reach the CRM.
+  - **Follow-ups:** setting `nextFollowUpAt` queues `lead-follow-up` on the `scheduled` queue, which notifies the assignee (or the dealer). The job is skipped if the lead closed or the date changed. An hourly sweep catches reminders Redis lost.
+- **Managers act for the dealer on listings** (`helper/dealerContext.ts` → `resolveActingSellerId`): `DEALER_STAFF` managers can create, edit, photograph, submit, mark sold, renew and delete the dealer's listings, and preview unpublished ones. Sales staff get 403.
+- **Events and notifications:**
+  - `lead.created` goes to the dealer and managers. `lead.assigned` goes to the assignee, `lead.followUpDue` to the assignee or dealer, and `inventoryImport.finished` to the uploader.
+  - `listing.approved` on a dealer listing notifies followers (`DEALER_NEW_LISTING`), once per listing.
+  - New categories: `FOLLOWING` (in-app on, email off by default) and `LEADS`.
+- **Dashboard:** `GET /dashboard/seller/overview` gets a `dealer` block for dealers: followers, new followers, leads by stage, leads, sales and losses in the range, win rate and follow-ups due.
+- **Listing detail:** `seller.storefront` (slug, name, logo) for dealer sellers with a live storefront. `GET /users/:id/public` gets `dealerSlug`, so `/sellers/:id` can redirect.
+- **Cron:** the hourly `sweepDealerJobs` (:30) marks stuck imports FAILED and sends missed follow-up reminders.
+- **Migration:** `dealers_and_leads` adds `dealers`, `dealer_staff`, `dealer_followers`, `inventory_imports`, `leads` and `lead_activities`, the enums `DealerStaffRole`, `InventoryImportStatus`, `LeadSource`, `LeadStatus` and `LeadActivityType`, five notification types and two categories.
+- **Seed:**
+  - "Demo Motors" (`/dealers/demo-motors`) with its hours, `dealer.staff@ridex.demo` (sales) and the new `dealer.manager@ridex.demo` (manager).
+  - Three followers, one finished CSV import, and six leads across every stage (one follow-up overdue, one scheduled).
+  - "Northside Bikes" (dealer2) is public but has no verified badge yet.
+- **Postman:** "Dealers" (24 requests) and "Leads" (11 requests) folders, "Login as Dealer Manager", and the variables `dealerSlug`, `dealerId`, `dealerStaffId`, `inventoryImportId` and `leadId`.
+- **Tests:**
+  - `tests/dealer.rules.test.ts` covers storefront visibility, reserved slugs, follow rules, the staff limit, manager rights, opening hours, validation, the CSV template, file parsing and row normalisation.
+  - `tests/lead.rules.test.ts` covers pipeline moves, who sees which leads, lead creation from chats, offers and test rides, and validation.
+- **Package:** `csv-parse` (CSV parsing for the bulk upload, approved in CONVENTIONS Part E).
+- **Env:** `DEALER_MAX_STAFF`, `INVENTORY_IMPORT_MAX_ROWS`.
+
+### Changed (Part 4b)
+- `GET /auth/me` also returns `dealer` (id, slug, businessName) for dealer owners and `staffMembership` (staffRole, isActive, dealer) for staff, so dashboards can show manager-only items.
+
+### Fixed
+- `PUT /notifications/preferences` only accepted 5 of the 8 categories, so saving OFFERS, TEST_RIDES or FINANCING settings returned 400. The validator now takes every category from the Prisma enum.
+- A CSV over 1 MB now says "Maximum size is 1MB" instead of the image upload limit.
+
+### Notes
+- Staff can't answer the dealer's chats, offers or test rides yet. Conversations still go to the dealer owner. This is planned as Part 4c.
+- A dealer with many followers gets one notification batch per 500 followers, inside the event handler. A queue job would be better beyond tens of thousands of followers.
+
 ## [0.14.0] — Phase 2 · Part 3a: finance partners and loan leads (2026-11-22)
 
 ### Added

@@ -51,6 +51,8 @@ model Conversation {
 
   testRides TestRide[]
 
+  leads Lead[]
+
   @@unique([listingId, buyerId])
   @@index([buyerId, lastMessageAt])
   @@index([sellerId, lastMessageAt])

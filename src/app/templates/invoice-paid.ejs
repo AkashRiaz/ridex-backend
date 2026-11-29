@@ -1,0 +1,54 @@
+<%- include("partials/header", { title: "Payment Received" }) %>
+
+<p style="margin: 0 0 15px; font-size: 16px; line-height: 1.6;">
+  Hello <strong><%= name %></strong>,
+</p>
+
+<p style="margin: 0 0 20px; font-size: 15px; line-height: 1.7; color: #555555;">
+  Thank you. We received your payment for invoice <strong><%= invoiceNumber %></strong> on <%= paidAt %>.
+</p>
+
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 20px; font-size: 14px; color: #2b2722; border-collapse: collapse;">
+  <% items.forEach(function (item) { %>
+  <tr>
+    <td style="padding: 8px 0; border-bottom: 1px solid #eeeeee; line-height: 1.5;"><%= item.description %></td>
+    <td align="right" style="padding: 8px 0 8px 12px; border-bottom: 1px solid #eeeeee; white-space: nowrap;"><%= item.amount %></td>
+  </tr>
+  <% }) %>
+  <% if (discount) { %>
+  <tr>
+    <td style="padding: 8px 0; color: #555555;">Discount<% if (couponCode) { %> (<%= couponCode %>)<% } %></td>
+    <td align="right" style="padding: 8px 0 8px 12px; color: #555555; white-space: nowrap;">-<%= discount %></td>
+  </tr>
+  <% } %>
+  <% if (tax) { %>
+  <tr>
+    <td style="padding: 8px 0; color: #555555;">VAT</td>
+    <td align="right" style="padding: 8px 0 8px 12px; color: #555555; white-space: nowrap;"><%= tax %></td>
+  </tr>
+  <% } %>
+  <tr>
+    <td style="padding: 12px 0 0; font-weight: 700;">Total paid</td>
+    <td align="right" style="padding: 12px 0 0 12px; font-weight: 700; white-space: nowrap;"><%= total %></td>
+  </tr>
+</table>
+
+<p style="margin: 0 0 25px; font-size: 13px; line-height: 1.6; color: #888888;">
+  Paid with <%= method %> · Transaction <%= transactionId %>
+</p>
+
+<table cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 10px;">
+  <tr>
+    <td align="center" style="border-radius: 8px; background-color: #ea580c;">
+      <a href="<%= ctaUrl %>" style="display: inline-block; padding: 12px 26px; font-size: 15px; font-weight: 600; color: #ffffff; text-decoration: none;">View invoice</a>
+    </td>
+  </tr>
+</table>
+
+<hr style="border: 0; border-top: 1px solid #eeeeee; margin: 30px 0;" />
+
+<p style="margin: 0; font-size: 12px; line-height: 1.6; color: #888888;">
+  This is a receipt for a purchase on <%= appName %>. Keep it for your records.
+</p>
+
+<%- include("partials/footer") %>

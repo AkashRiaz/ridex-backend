@@ -107,6 +107,21 @@ export const minutesToTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /*
+ * "23 Nov 2026" in the app's zone and locale (invoice lines, plan periods).
+ */
+export const formatLocalDate = (
+  date: Date,
+  timeZone = config.timezone,
+  locale = config.currency_locale,
+) =>
+  new Intl.DateTimeFormat(locale, {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+
+/*
  * "Sat, 23 Nov, 10:30 AM" in the app's zone and locale, for notices and emails.
  */
 export const formatLocalDateTime = (

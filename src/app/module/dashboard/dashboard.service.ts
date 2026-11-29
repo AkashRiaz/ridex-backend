@@ -1,12 +1,18 @@
 import { Prisma } from "../../../generated/prisma/client";
 import {
   AuditAction,
+  BoostSource,
+  BoostStatus,
+  BoostType,
+  InvoiceStatus,
+  LeadStatus,
   ListingStatus,
   LoanLeadStatus,
   ReportReason,
   ReportStatus,
   ReportTargetType,
   Role,
+  SubscriptionStatus,
   UserStatus,
   VerificationStatus,
   VerificationType,
@@ -15,7 +21,10 @@ import { config } from "../../config";
 import { prisma } from "../../lib/prisma";
 import { redisClient } from "../../lib/redis";
 import { RequestUser } from "../../middleware/checkAuth";
+import { getEffectivePlan } from "../../helper/billingContext";
 import { AuditLogService } from "../auditLog/auditLog.service";
+import { PaymentService } from "../payment/payment.service";
+import { SubscriptionService } from "../subscription/subscription.service";
 import {
   IDailyCountRow,
   IDashboardRange,
@@ -422,6 +431,7 @@ const getAdminOverview = async (viewer: RequestUser, rangeValue: unknown) => {
           label: group.division,
           count: group._count._all,
         })),
+        billing: await getAdminBillingBlock(range),
         recentActivity: recentActivity.data,
       };
     },
@@ -615,6 +625,194 @@ const getLatestVerifications = async (userId: string) => {
   };
 };
 
+/*
+ * Dealer tiles on the seller overview: followers and the lead pipeline.
+ */
+const getDealerBlock = async (ownerId: string, range: IDashboardRange) => {
+  const dealer = await prisma.dealer.findUnique({
+    where: { ownerId },
+    select: { id: true, slug: true, isActive: true, followersCount: true },
+  });
+
+  if (!dealer) return null;
+
+  const inRange = { gte: range.from, lt: range.to };
+  const openStatuses = [
+    LeadStatus.NEW,
+    LeadStatus.CONTACTED,
+    LeadStatus.TEST_RIDE,
+  ];
+
+  const [
+    leadGroups,
+    newFollowers,
+    leadsInRange,
+    soldInRange,
+    lostInRange,
+    followUpsDue,
+  ] = await Promise.all([
+    prisma.lead.groupBy({
+      by: ["status"],
+      where: { dealerId: dealer.id },
+      _count: { _all: true },
+    }),
+    prisma.dealerFollower.count({
+      where: { dealerId: dealer.id, createdAt: inRange },
+    }),
+    prisma.lead.count({ where: { dealerId: dealer.id, createdAt: inRange } }),
+    prisma.lead.count({
+      where: {
+        dealerId: dealer.id,
+        status: LeadStatus.SOLD,
+        closedAt: inRange,
+      },
+    }),
+    prisma.lead.count({
+      where: {
+        dealerId: dealer.id,
+        status: LeadStatus.LOST,
+        closedAt: inRange,
+      },
+    }),
+    prisma.lead.count({
+      where: {
+        dealerId: dealer.id,
+        status: { in: openStatuses },
+        nextFollowUpAt: { lte: new Date() },
+      },
+    }),
+  ]);
+
+  const leadsByStatus = toCountMap(
+    Object.values(LeadStatus),
+    groupRows(leadGroups, "status"),
+  );
+
+  return {
+    slug: dealer.slug,
+    isActive: dealer.isActive,
+    followers: dealer.followersCount,
+    newFollowers,
+    leads: {
+      byStatus: leadsByStatus,
+      open: openStatuses.reduce(
+        (sum, status) => sum + leadsByStatus[status],
+        0,
+      ),
+      inRange: leadsInRange,
+      soldInRange,
+      lostInRange,
+      // closed leads in the range that ended in a sale
+      winRate: toPercent(soldInRange, soldInRange + lostInRange),
+      followUpsDue,
+    },
+  };
+};
+
+// ============================================
+// Billing blocks (Phase 2 · Part 5)
+// ============================================
+
+const getPlanBlock = async (ownerId: string) => {
+  const now = new Date();
+
+  const [effective, activeListings, subscription, runningBoosts] =
+    await Promise.all([
+      getEffectivePlan(ownerId),
+      prisma.listing.count({
+        where: {
+          sellerId: ownerId,
+          isDeleted: false,
+          status: { in: [ListingStatus.PENDING, ListingStatus.APPROVED] },
+        },
+      }),
+      prisma.subscription.findFirst({
+        where: {
+          userId: ownerId,
+          status: SubscriptionStatus.ACTIVE,
+          currentPeriodStart: { lte: now },
+          currentPeriodEnd: { gt: now },
+        },
+        select: {
+          currentPeriodEnd: true,
+          featuredCreditsLeft: true,
+          topSearchCreditsLeft: true,
+          cancelAtPeriodEnd: true,
+        },
+      }),
+      prisma.listingBoost.groupBy({
+        by: ["type"],
+        where: {
+          status: BoostStatus.ACTIVE,
+          startsAt: { lte: now },
+          endsAt: { gt: now },
+          listing: { sellerId: ownerId },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+
+  if (!effective) return null;
+
+  const running = (type: BoostType) =>
+    runningBoosts.find((row) => row.type === type)?._count._all ?? 0;
+
+  return {
+    code: effective.code,
+    name: effective.name,
+    isPaid: effective.isPaid,
+    periodEnd: subscription?.currentPeriodEnd ?? null,
+    cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
+    activeListings,
+    maxActiveListings: effective.maxActiveListings,
+    credits: {
+      featured: subscription?.featuredCreditsLeft ?? 0,
+      topSearch: subscription?.topSearchCreditsLeft ?? 0,
+    },
+    runningBoosts: {
+      featured: running(BoostType.FEATURED),
+      topSearch: running(BoostType.TOP_SEARCH),
+    },
+  };
+};
+
+const getAdminBillingBlock = async (range: IDashboardRange) => {
+  const [money, previous, byPlan, boostsSold, needsReview, unpaidInvoices] =
+    await Promise.all([
+      PaymentService.sumCollected(range.from),
+      PaymentService.sumCollected(previousPeriod(range).gte),
+      SubscriptionService.countActiveByPlan(),
+      prisma.listingBoost.groupBy({
+        by: ["type"],
+        where: { source: BoostSource.PURCHASE, createdAt: inRange(range) },
+        _count: { _all: true },
+      }),
+      prisma.payment.count({ where: { needsReview: true } }),
+      prisma.invoice.count({ where: { status: InvoiceStatus.ISSUED } }),
+    ]);
+
+  // previous period = [previous.from, range.from): the longer sum minus this one
+  const previousCollected = Math.max(0, previous.collected - money.collected);
+
+  return {
+    collected: money.collected,
+    refunded: money.refunded,
+    payments: money.payments,
+    change: percentChange(money.collected, previousCollected),
+    activeSubscriptions: byPlan,
+    boostsSold: {
+      featured:
+        boostsSold.find((row) => row.type === BoostType.FEATURED)?._count
+          ._all ?? 0,
+      topSearch:
+        boostsSold.find((row) => row.type === BoostType.TOP_SEARCH)?._count
+          ._all ?? 0,
+    },
+    paymentsNeedingReview: needsReview,
+    unpaidInvoices,
+  };
+};
+
 const getSellerOverview = async (viewer: RequestUser, rangeValue: unknown) => {
   const range = parseDashboardRange(rangeValue);
   const previous = previousPeriod(range);
@@ -764,9 +962,18 @@ const getSellerOverview = async (viewer: RequestUser, rangeValue: unknown) => {
     groupRows(listingsByStatus, "status"),
   );
 
+  const [dealer, plan] = await Promise.all([
+    viewer.role === Role.DEALER ? getDealerBlock(userId, range) : null,
+    getPlanBlock(userId),
+  ]);
+
   return {
     range: rangeInfo(range),
     generatedAt: new Date().toISOString(),
+    // storefront + CRM tiles (dealers only; null until the storefront exists)
+    dealer,
+    // plan, listing limit, boost credits and running boosts
+    plan,
     listings: {
       total: Object.values(statusCounts).reduce((sum, count) => sum + count, 0),
       live: statusCounts.APPROVED,

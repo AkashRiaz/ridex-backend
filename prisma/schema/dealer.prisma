@@ -1,0 +1,83 @@
+/**
+ * A dealer's public storefront (/dealers/:slug). One per DEALER user.
+ * Rating and the "verified dealer" badge come from the owner
+ * (User.ratingAverage, ratingCount, dealerVerifiedAt); listings stay
+ * owned by the owner (Listing.sellerId = ownerId).
+ */
+model Dealer {
+  id String @id @default(uuid())
+
+  ownerId String @unique
+
+  // e.g. "demo-motors"; changing it breaks old links (no redirects)
+  slug String @unique
+
+  businessName String
+
+  tagline String?
+
+  description String @default("")
+
+  logoUrl String?
+
+  logoPublicId String?
+
+  coverUrl String?
+
+  coverPublicId String?
+
+  // ============================================
+  // Contact & location
+  // ============================================
+
+  phone String?
+
+  email String?
+
+  website String?
+
+  address String?
+
+  division String @default("")
+
+  district String @default("")
+
+  area String?
+
+  latitude Decimal? @db.Decimal(9, 6)
+
+  longitude Decimal? @db.Decimal(9, 6)
+
+  // [{ dayOfWeek: 0-6, open: "HH:mm", close: "HH:mm" }]; missing days are closed
+  openingHours Json @default("[]")
+
+  // ============================================
+  // Status
+  // ============================================
+
+  // false = suspended by an admin (hidden from the public)
+  isActive Boolean @default(true)
+
+  suspendedReason String?
+
+  // kept in sync with DealerFollower in the same transaction
+  followersCount Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  owner User @relation("DealerOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  staff DealerStaff[]
+
+  followers DealerFollower[]
+
+  inventoryImports InventoryImport[]
+
+  leads Lead[]
+
+  @@index([isActive, district])
+  @@index([followersCount])
+  @@map("dealers")
+}
