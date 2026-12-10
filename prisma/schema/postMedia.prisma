@@ -1,0 +1,33 @@
+// Images (up to 10) or one video of a post. Videos are uploaded by the
+// browser straight to Cloudinary and checked by the API before saving.
+model PostMedia {
+  id String @id @default(uuid())
+
+  postId String
+
+  type PostMediaType
+
+  url String
+
+  publicId String @unique
+
+  width Int?
+
+  height Int?
+
+  // videos only
+  durationSeconds Int?
+
+  posterUrl String?
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, sortOrder])
+  @@map("post_media")
+}

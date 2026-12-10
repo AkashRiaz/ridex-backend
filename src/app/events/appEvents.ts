@@ -16,6 +16,11 @@ import {
   IPaymentRef,
 } from "../module/payment/payment.interface";
 import { IReferralRewardedEvent } from "../module/referral/referral.interface";
+import { IPostRemovedEvent } from "../module/post/post.interface";
+import {
+  ICommentCreatedEvent,
+  ICommentRemovedEvent,
+} from "../module/comment/comment.interface";
 import { ISubscriptionRef } from "../module/subscription/subscription.interface";
 import { TPlanChangeKind } from "../module/subscription/subscription.utils";
 
@@ -157,6 +162,11 @@ export type TAppEvents = {
   "boost.expired": IBoostRef;
   "boost.cancelled": IBoostRef & { reason: string };
   "referral.rewarded": IReferralRewardedEvent;
+
+  // community (Phase 3)
+  "post.removed": IPostRemovedEvent;
+  "comment.created": ICommentCreatedEvent;
+  "comment.removed": ICommentRemovedEvent;
 };
 
 class TypedEmitter {

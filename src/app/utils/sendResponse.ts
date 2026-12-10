@@ -9,7 +9,8 @@ type TPageMeta = {
   [key: string]: unknown;
 };
 
-// cursor pagination (chat messages): page numbers break while new rows keep arriving
+// cursor pagination (chat messages, community feed and comments: helper/cursorPagination.ts):
+// page numbers break while new rows keep arriving
 type TCursorMeta = {
   limit: number;
   hasMore: boolean;

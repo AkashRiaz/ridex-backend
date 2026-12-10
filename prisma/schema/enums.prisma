@@ -64,6 +64,9 @@ enum ReportTargetType {
   USER
   REVIEW
   MESSAGE
+  // community (Phase 3)
+  POST
+  COMMENT
 }
 
 enum ReportReason {
@@ -131,6 +134,8 @@ enum NotificationCategory {
   LEADS
   // payments, invoices, plans, boosts and referral rewards
   BILLING
+  // comments and replies on your posts (Phase 3)
+  COMMUNITY
 }
 
 enum NotificationType {
@@ -189,6 +194,12 @@ enum NotificationType {
   BOOST_EXPIRING
   BOOST_EXPIRED
   REFERRAL_REWARDED
+  // community (Phase 3): someone commented on your post / replied to your comment
+  POST_COMMENTED
+  COMMENT_REPLIED
+  // to the author: a moderator removed their post or comment
+  POST_REMOVED
+  COMMENT_REMOVED
   SYSTEM
 }
 
@@ -443,4 +454,27 @@ enum HomeSectionType {
 enum ContentStatus {
   DRAFT
   PUBLISHED
+}
+
+// ============================================
+// Community (Phase 3)
+// ============================================
+
+enum PostStatus {
+  PUBLISHED
+  // taken down by a moderator (kept for appeals and reports)
+  REMOVED
+}
+
+enum PostMediaType {
+  IMAGE
+  VIDEO
+}
+
+enum CommentStatus {
+  VISIBLE
+  // taken down by a moderator
+  REMOVED
+  // deleted by its author while it had replies: shown as "comment deleted"
+  DELETED
 }

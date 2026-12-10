@@ -2,7 +2,9 @@ import httpStatus from "http-status";
 import { Prisma } from "../../../generated/prisma/client";
 import {
   AuditAction,
+  CommentStatus,
   ListingStatus,
+  PostStatus,
   ReportStatus,
   ReportTargetType,
   UserStatus,
@@ -17,7 +19,9 @@ import { RequestUser } from "../../middleware/checkAuth";
 import { AppError } from "../../utils/AppError";
 import { createAuditLog } from "../../utils/auditLogger";
 import { IRequestMeta } from "../auth/auth.interface";
+import { CommentService } from "../comment/comment.service";
 import { ListingService } from "../listing/listing.service";
+import { PostService } from "../post/post.service";
 import { ReviewService } from "../review/review.service";
 import { UserService } from "../user/user.service";
 import { ICreateReportPayload, IUpdateReportPayload } from "./report.interface";
@@ -76,6 +80,50 @@ const reportInclude = {
       createdAt: true,
       conversationId: true,
       sender: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          status: true,
+          isDeleted: true,
+        },
+      },
+    },
+  },
+  post: {
+    select: {
+      id: true,
+      body: true,
+      status: true,
+      removedReason: true,
+      createdAt: true,
+      media: {
+        orderBy: { sortOrder: "asc" },
+        take: 1,
+        select: { type: true, url: true, posterUrl: true },
+      },
+      author: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          status: true,
+          isDeleted: true,
+        },
+      },
+    },
+  },
+  comment: {
+    select: {
+      id: true,
+      body: true,
+      status: true,
+      postId: true,
+      removedReason: true,
+      createdAt: true,
+      author: {
         select: {
           id: true,
           name: true,
@@ -148,6 +196,40 @@ const assertReportableTarget = async (
         throw new AppError(
           httpStatus.BAD_REQUEST,
           "You cannot report your own review",
+        );
+      }
+      return;
+    }
+
+    case ReportTargetType.POST: {
+      const post = await prisma.post.findUnique({
+        where: { id: payload.targetId },
+        select: { authorId: true },
+      });
+
+      if (!post) throw new AppError(httpStatus.NOT_FOUND, "Post not found");
+      if (post.authorId === reporterId) {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          "You cannot report your own post",
+        );
+      }
+      return;
+    }
+
+    case ReportTargetType.COMMENT: {
+      const comment = await prisma.postComment.findUnique({
+        where: { id: payload.targetId },
+        select: { authorId: true, status: true },
+      });
+
+      if (!comment || comment.status !== CommentStatus.VISIBLE) {
+        throw new AppError(httpStatus.NOT_FOUND, "Comment not found");
+      }
+      if (comment.authorId === reporterId) {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          "You cannot report your own comment",
         );
       }
       return;
@@ -281,6 +363,8 @@ const getMyReports = async (userId: string, query: IQuery) => {
         reportedUser: { select: { id: true, name: true } },
         review: { select: { id: true, rating: true } },
         message: { select: { id: true, body: true, type: true } },
+        post: { select: { id: true, body: true } },
+        comment: { select: { id: true, body: true, postId: true } },
       },
     }),
     prisma.report.count({ where }),
@@ -294,7 +378,15 @@ const getMyReports = async (userId: string, query: IQuery) => {
  */
 const countOpenReportsByTarget = async () => {
   const groups = await prisma.report.groupBy({
-    by: ["targetType", "listingId", "reportedUserId", "reviewId", "messageId"],
+    by: [
+      "targetType",
+      "listingId",
+      "reportedUserId",
+      "reviewId",
+      "messageId",
+      "postId",
+      "commentId",
+    ],
     where: { status: { in: ACTIVE_REPORT_STATUSES } },
     _count: { _all: true },
   });
@@ -356,6 +448,8 @@ const getReports = async (query: IQuery) => {
         reportedUserId: true,
         reviewId: true,
         messageId: true,
+        postId: true,
+        commentId: true,
       },
     });
 
@@ -504,11 +598,15 @@ const updateReport = async (
       const userId =
         report.reportedUser?.id ??
         report.listing?.sellerId ??
-        report.message?.sender?.id;
+        report.message?.sender?.id ??
+        report.post?.author.id ??
+        report.comment?.author.id;
       const status =
         report.reportedUser?.status ??
         report.listing?.seller.status ??
-        report.message?.sender?.status;
+        report.message?.sender?.status ??
+        report.post?.author.status ??
+        report.comment?.author.status;
 
       if (userId && status !== UserStatus.BLOCKED) {
         await UserService.updateUserStatus(
@@ -525,6 +623,30 @@ const updateReport = async (
         staff,
         report.review.id,
         { isHidden: true, reason: note },
+        meta,
+      );
+    }
+
+    if (
+      action === "REMOVE_POST" &&
+      report.post?.status === PostStatus.PUBLISHED
+    ) {
+      await PostService.removePostByAdmin(
+        staff,
+        report.post.id,
+        { reason: note },
+        meta,
+      );
+    }
+
+    if (
+      action === "REMOVE_COMMENT" &&
+      report.comment?.status === CommentStatus.VISIBLE
+    ) {
+      await CommentService.removeCommentByAdmin(
+        staff,
+        report.comment.id,
+        { reason: note },
         meta,
       );
     }

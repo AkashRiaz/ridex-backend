@@ -8,7 +8,7 @@
  *             seedVerificationRequests, seedDemoEngagement, seedDemoReviews, seedDemoReports
  *   Phase 2 → seedDemoOffers, seedDemoTestRides, seedDemoSavedSearches, seedFinancePartners,
  *             seedDemoLoanLeads, seedDemoDealers, seedPlans, seedDemoListingStats, seedDemoContent
- *   Phase 3 → seedGroups, seedBadges
+ *   Phase 3 → seedDemoCommunity (posts, comments, likes, saves), seedGroups, seedBadges
  */
 import bcrypt from "bcrypt";
 import { Prisma } from "../../generated/prisma/client";
@@ -19,6 +19,7 @@ import {
   BillingCycle,
   BoostSource,
   BoostType,
+  CommentStatus,
   ContentStatus,
   CouponDiscountType,
   CouponRedemptionStatus,
@@ -44,6 +45,8 @@ import {
   PaymentGateway,
   PaymentMethod,
   PaymentStatus,
+  PostMediaType,
+  PostStatus,
   ReferralStatus,
   ReportReason,
   ReportStatus,
@@ -115,6 +118,8 @@ import {
   SAMPLE_LISTINGS,
   WORKFLOW_LISTINGS,
 } from "./seedData/sampleListings";
+import { cloudinary } from "../lib/cloudinary";
+import { postImageFolder, postVideoFolder } from "../module/post/post.utils";
 import { uploadToCloudinary } from "./uploadToCloudinary";
 
 // ============================================
@@ -2982,6 +2987,345 @@ export const seedDemoContent = async (users: TDemoUsers) => {
 };
 
 // ============================================
+// Community (Phase 3 · Part 1)
+// ============================================
+
+// Cloudinary's public sample clip; skipped if it can't be fetched
+const DEMO_VIDEO_URL = "https://res.cloudinary.com/demo/video/upload/dog.mp4";
+
+const uploadDemoPostImage = async (
+  name: string,
+  colours: [[number, number, number], [number, number, number]],
+) => {
+  const image = await uploadToCloudinary(
+    {
+      buffer: createSampleBannerPng(colours[0], colours[1]),
+      mimetype: "image/png",
+      originalname: `${name}.png`,
+      size: 0,
+    } as Express.Multer.File,
+    { folder: postImageFolder() },
+  );
+
+  return {
+    type: PostMediaType.IMAGE,
+    url: image.secure_url,
+    publicId: image.public_id,
+    width: image.width,
+    height: image.height,
+  };
+};
+
+const uploadDemoPostVideo = async (authorId: string) => {
+  try {
+    const video = await cloudinary.uploader.upload(DEMO_VIDEO_URL, {
+      resource_type: "video",
+      folder: postVideoFolder(authorId),
+      timeout: 60_000,
+    });
+
+    return {
+      type: PostMediaType.VIDEO,
+      url: video.secure_url,
+      publicId: video.public_id,
+      width: video.width ?? null,
+      height: video.height ?? null,
+      durationSeconds:
+        typeof video.duration === "number" ? Math.round(video.duration) : null,
+      posterUrl: cloudinary.url(video.public_id, {
+        resource_type: "video",
+        format: "jpg",
+        secure: true,
+        transformation: [{ start_offset: 0 }],
+      }),
+    };
+  } catch (error) {
+    console.log("Demo video upload failed, posting without it:", error);
+    return null;
+  }
+};
+
+/*
+ * A small feed: a question with a nested reply thread, two shoppable posts,
+ * a photo post, a video post (when Cloudinary can fetch the sample) and one
+ * removed post for the moderation page. Skipped once any demo post exists.
+ * Counters are recalculated from the rows at the end.
+ */
+export const seedDemoCommunity = async (users: TDemoUsers) => {
+  const demoAuthorIds = [
+    users.seller.id,
+    users.dealer.id,
+    users.buyer.id,
+    users.buyer2.id,
+  ];
+
+  if (await prisma.post.count({ where: { authorId: { in: demoAuthorIds } } })) {
+    return;
+  }
+
+  const hasCloudinary = Boolean(
+    config.cloudinary_cloud_name && config.cloudinary_api_key,
+  );
+
+  const [sellerListing] = await liveListingsOf(users.seller.id);
+  const [dealerListing] = await liveListingsOf(users.dealer.id);
+
+  const createPost = (data: {
+    authorId: string;
+    body: string;
+    listingId?: string | null;
+    media?: Prisma.PostMediaCreateWithoutPostInput[];
+    daysOld: number;
+    status?: PostStatus;
+    removedReason?: string;
+  }) =>
+    prisma.post.create({
+      data: {
+        authorId: data.authorId,
+        body: data.body,
+        listingId: data.listingId ?? null,
+        createdAt: daysAgo(data.daysOld),
+        status: data.status ?? PostStatus.PUBLISHED,
+        ...(data.status === PostStatus.REMOVED && {
+          removedAt: daysAgo(data.daysOld - 0.5),
+          removedById: users.moderator.id,
+          removedReason: data.removedReason ?? null,
+        }),
+        ...(data.media?.length && {
+          media: {
+            create: data.media.map((item, index) => ({
+              ...item,
+              sortOrder: index,
+            })),
+          },
+        }),
+      },
+    });
+
+  const question = await createPost({
+    authorId: users.buyer.id,
+    body: "Buying my first bike under ৳2 lakh for daily office rides in Dhaka. Yamaha FZ or Suzuki Gixxer? Mileage matters most to me.",
+    daysOld: 3,
+  });
+
+  const sellerMedia = hasCloudinary
+    ? [
+        await uploadDemoPostImage("post-seller-1", [
+          [234, 88, 12],
+          [124, 45, 18],
+        ]),
+        await uploadDemoPostImage("post-seller-2", [
+          [14, 116, 144],
+          [30, 41, 59],
+        ]),
+      ]
+    : [];
+
+  const sellerPost = await createPost({
+    authorId: users.seller.id,
+    body: "Fresh service done, new tyres fitted. Single owner, all papers clear. Message me for a test ride this weekend!",
+    listingId: sellerListing?.id,
+    media: sellerMedia,
+    daysOld: 2,
+  });
+
+  const dealerMedia = hasCloudinary
+    ? [
+        await uploadDemoPostImage("post-dealer-1", [
+          [67, 56, 202],
+          [15, 23, 42],
+        ]),
+      ]
+    : [];
+
+  const dealerPost = await createPost({
+    authorId: users.dealer.id,
+    body: "New stock in the showroom 🏍️ Inspected, serviced and ready. Easy financing available.",
+    listingId: dealerListing?.id,
+    media: dealerMedia,
+    daysOld: 1,
+  });
+
+  const video = hasCloudinary
+    ? await uploadDemoPostVideo(users.buyer2.id)
+    : null;
+
+  const ridePost = await createPost({
+    authorId: users.buyer2.id,
+    body: "Sunday morning ride to Gazipur. Roads were empty before 7 am. Who's joining next week?",
+    media: video ? [video] : [],
+    daysOld: 0.5,
+  });
+
+  await createPost({
+    authorId: users.buyer2.id,
+    body: "DM me for cheap parts, no questions asked. Cash only.",
+    daysOld: 4,
+    status: PostStatus.REMOVED,
+    removedReason: "Selling parts of unclear origin is not allowed",
+  });
+
+  // a thread: comment → reply → reply to the reply (all under one root)
+  const comment = async (data: {
+    postId: string;
+    authorId: string;
+    body: string;
+    hoursAfter: number;
+    postCreatedAt: Date;
+    parent?: { id: string; rootId: string | null };
+    status?: CommentStatus;
+  }) =>
+    prisma.postComment.create({
+      data: {
+        postId: data.postId,
+        authorId: data.authorId,
+        body: data.status === CommentStatus.DELETED ? "" : data.body,
+        parentId: data.parent?.id ?? null,
+        rootId: data.parent ? (data.parent.rootId ?? data.parent.id) : null,
+        status: data.status ?? CommentStatus.VISIBLE,
+        createdAt: new Date(
+          data.postCreatedAt.getTime() + data.hoursAfter * 60 * 60 * 1000,
+        ),
+      },
+    });
+
+  const sellerAnswer = await comment({
+    postId: question.id,
+    postCreatedAt: question.createdAt,
+    authorId: users.seller.id,
+    body: "FZ for mileage, around 45 km/l in city traffic. Gixxer is quicker but drinks a little more.",
+    hoursAfter: 1,
+  });
+
+  const buyerReply = await comment({
+    postId: question.id,
+    postCreatedAt: question.createdAt,
+    authorId: users.buyer.id,
+    body: "Thanks! Is servicing cheaper for the FZ too?",
+    hoursAfter: 2,
+    parent: sellerAnswer,
+  });
+
+  await comment({
+    postId: question.id,
+    postCreatedAt: question.createdAt,
+    authorId: users.dealer.id,
+    body: "Yes, parts are easy to find everywhere. Drop by the showroom and we'll show you both side by side.",
+    hoursAfter: 3,
+    parent: buyerReply,
+  });
+
+  await comment({
+    postId: question.id,
+    postCreatedAt: question.createdAt,
+    authorId: users.buyer2.id,
+    body: "I ride a Gixxer daily: about 40 km/l for me. Both are good choices.",
+    hoursAfter: 5,
+  });
+
+  await comment({
+    postId: sellerPost.id,
+    postCreatedAt: sellerPost.createdAt,
+    authorId: users.buyer.id,
+    body: "Is the price negotiable?",
+    hoursAfter: 4,
+  });
+
+  await comment({
+    postId: dealerPost.id,
+    postCreatedAt: dealerPost.createdAt,
+    authorId: users.buyer2.id,
+    body: "What's the down payment on financing?",
+    hoursAfter: 2,
+  });
+
+  await comment({
+    postId: ridePost.id,
+    postCreatedAt: ridePost.createdAt,
+    authorId: users.seller.id,
+    body: "Count me in!",
+    hoursAfter: 1,
+  });
+
+  const likes: [string, string][] = [
+    [question.id, users.seller.id],
+    [question.id, users.buyer2.id],
+    [sellerPost.id, users.buyer.id],
+    [sellerPost.id, users.buyer2.id],
+    [dealerPost.id, users.buyer.id],
+    [ridePost.id, users.buyer.id],
+    [ridePost.id, users.seller.id],
+    [ridePost.id, users.dealer.id],
+  ];
+
+  await prisma.postLike.createMany({
+    data: likes.map(([postId, userId]) => ({ postId, userId })),
+    skipDuplicates: true,
+  });
+
+  await prisma.postCommentLike.create({
+    data: { commentId: sellerAnswer.id, userId: users.buyer.id },
+  });
+
+  await prisma.postSave.createMany({
+    data: [
+      { postId: sellerPost.id, userId: users.buyer.id },
+      { postId: dealerPost.id, userId: users.buyer.id },
+    ],
+    skipDuplicates: true,
+  });
+
+  // counters from the rows, so they always match
+  const posts = await prisma.post.findMany({
+    where: { authorId: { in: demoAuthorIds } },
+    select: { id: true },
+  });
+
+  for (const post of posts) {
+    const [likeCount, saveCount, commentCount] = await Promise.all([
+      prisma.postLike.count({ where: { postId: post.id } }),
+      prisma.postSave.count({ where: { postId: post.id } }),
+      prisma.postComment.count({
+        where: { postId: post.id, status: CommentStatus.VISIBLE },
+      }),
+    ]);
+
+    await prisma.post.update({
+      where: { id: post.id },
+      data: {
+        likeCount,
+        saveCount,
+        commentCount,
+        shareCount: likeCount * 2,
+      },
+    });
+  }
+
+  const roots = await prisma.postComment.findMany({
+    where: { postId: { in: posts.map((post) => post.id) }, parentId: null },
+    select: { id: true },
+  });
+
+  for (const root of roots) {
+    const [replyCount, likeCount] = await Promise.all([
+      prisma.postComment.count({
+        where: { rootId: root.id, status: CommentStatus.VISIBLE },
+      }),
+      prisma.postCommentLike.count({ where: { commentId: root.id } }),
+    ]);
+
+    await prisma.postComment.update({
+      where: { id: root.id },
+      data: { replyCount, likeCount },
+    });
+  }
+
+  console.log(
+    `Demo community created: ${posts.length} posts${video ? " (one with video)" : ""}, ${roots.length} comment threads`,
+  );
+};
+
+// ============================================
 // Runner
 // ============================================
 
@@ -3016,6 +3360,7 @@ const runSeed = async () => {
       await seedDemoBilling(users);
       await seedDemoListingStats(users);
       await seedDemoContent(users);
+      await seedDemoCommunity(users);
     } else {
       console.log("Some demo users are missing. Skipping demo activity.");
     }

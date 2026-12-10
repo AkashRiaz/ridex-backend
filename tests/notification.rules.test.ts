@@ -34,15 +34,19 @@ describe("notification preferences", () => {
 
     expect(resolved).toHaveLength(Object.keys(CATEGORY_DEFAULTS).length);
     expect(resolved.every((preference) => preference.inApp)).toBe(true);
-    // every category emails by default except new listings from followed dealers
+    // every category emails by default except new listings from followed
+    // dealers and community activity (comments, replies)
+    const quiet = ["FOLLOWING", "COMMUNITY"];
     expect(
       resolved
-        .filter((preference) => preference.category !== "FOLLOWING")
+        .filter((preference) => !quiet.includes(preference.category))
         .every((preference) => preference.email),
     ).toBe(true);
-    expect(
-      resolved.find((preference) => preference.category === "FOLLOWING")?.email,
-    ).toBe(false);
+    for (const category of quiet) {
+      expect(
+        resolved.find((preference) => preference.category === category)?.email,
+      ).toBe(false);
+    }
   });
 
   it("applies stored rows", () => {

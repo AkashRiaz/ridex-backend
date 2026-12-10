@@ -185,6 +185,13 @@ describe("report targets", () => {
       CreateReportZodSchema.safeParse({
         targetType: "POST",
         targetId: uuid,
+        reason: "SPAM",
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateReportZodSchema.safeParse({
+        targetType: "GROUP",
+        targetId: uuid,
         reason: "SCAM",
       }).success,
     ).toBe(false);

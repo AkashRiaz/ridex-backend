@@ -95,6 +95,13 @@ export const CATEGORY_DEFAULTS: Record<NotificationCategory, TCategoryDefault> =
       lockedInApp: true,
       lockedEmail: false,
     },
+    // comments and replies on your posts, and moderation of your posts: in-app only unless turned on
+    COMMUNITY: {
+      inApp: true,
+      email: false,
+      lockedInApp: false,
+      lockedEmail: false,
+    },
   };
 
 export const NOTIFICATION_CATEGORIES = Object.keys(
@@ -147,6 +154,10 @@ export const TYPE_CATEGORY: Record<NotificationType, NotificationCategory> = {
   BOOST_EXPIRING: NotificationCategory.BILLING,
   BOOST_EXPIRED: NotificationCategory.BILLING,
   REFERRAL_REWARDED: NotificationCategory.BILLING,
+  POST_COMMENTED: NotificationCategory.COMMUNITY,
+  COMMENT_REPLIED: NotificationCategory.COMMUNITY,
+  POST_REMOVED: NotificationCategory.COMMUNITY,
+  COMMENT_REMOVED: NotificationCategory.COMMUNITY,
   SYSTEM: NotificationCategory.ACCOUNT,
 };
 

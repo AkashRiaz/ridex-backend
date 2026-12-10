@@ -177,6 +177,17 @@ model User {
 
   blogPosts BlogPost[] @relation("BlogPostAuthor")
 
+  // community (Phase 3)
+  posts Post[] @relation("PostsAuthored")
+
+  postLikes PostLike[]
+
+  postSaves PostSave[]
+
+  postComments PostComment[] @relation("PostCommentsAuthored")
+
+  postCommentLikes PostCommentLike[]
+
   @@index([email])
   @@index([phone])
   @@index([role])

@@ -129,6 +129,9 @@ model Listing {
 
   dailyStats ListingDailyStat[]
 
+  // shoppable community posts that link this listing
+  posts Post[]
+
   @@index([status])
   @@index([featuredUntil])
   @@index([topSearchUntil])

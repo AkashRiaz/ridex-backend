@@ -670,6 +670,72 @@ export const registerNotificationHandlers = () => {
       });
     }),
   );
+
+  // ============================================
+  // Community (Phase 3)
+  // ============================================
+
+  appEvents.on(
+    "comment.created",
+    safeHandler("notify:comment.created", async (event) => {
+      const link = postLink(event.postId);
+      const data = { postId: event.postId, commentId: event.commentId };
+
+      // a reply tells the person replied to (once, even if they wrote the post)
+      if (event.parentAuthorId && event.parentAuthorId !== event.authorId) {
+        await NotificationService.notify(event.parentAuthorId, {
+          type: NotificationType.COMMENT_REPLIED,
+          title: `${event.authorName} replied to your comment`,
+          body: event.bodyPreview,
+          link,
+          data,
+          ctaLabel: "View reply",
+        });
+      }
+
+      if (
+        event.postAuthorId !== event.authorId &&
+        event.postAuthorId !== event.parentAuthorId
+      ) {
+        await NotificationService.notify(event.postAuthorId, {
+          type: NotificationType.POST_COMMENTED,
+          title: `${event.authorName} commented on your post`,
+          body: event.bodyPreview,
+          link,
+          data,
+          ctaLabel: "View comment",
+        });
+      }
+    }),
+  );
+
+  appEvents.on(
+    "post.removed",
+    safeHandler("notify:post.removed", async (event) => {
+      await NotificationService.notify(event.authorId, {
+        type: NotificationType.POST_REMOVED,
+        title: "Your post was removed",
+        body: `Reason: ${event.reason}`,
+        link: postLink(event.postId),
+        data: { postId: event.postId },
+        ctaLabel: "View post",
+      });
+    }),
+  );
+
+  appEvents.on(
+    "comment.removed",
+    safeHandler("notify:comment.removed", async (event) => {
+      await NotificationService.notify(event.authorId, {
+        type: NotificationType.COMMENT_REMOVED,
+        title: "Your comment was removed",
+        body: `"${event.bodyPreview}". Reason: ${event.reason}`,
+        link: postLink(event.postId),
+        data: { postId: event.postId, commentId: event.commentId },
+        ctaLabel: "View post",
+      });
+    }),
+  );
 };
 
 // the dealer owner and their active managers (everyone who sees all leads)
@@ -726,6 +792,8 @@ const testRideData = (event: ITestRideRef) => ({
   conversationId: event.conversationId,
   startsAt: event.startsAt.toISOString(),
 });
+
+const postLink = (postId: string) => `/community/posts/${postId}`;
 
 // the chat thread, where offer and test-ride cards live
 const chatLink = (role: Role, conversationId: string) =>

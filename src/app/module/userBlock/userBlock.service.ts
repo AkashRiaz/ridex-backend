@@ -124,8 +124,28 @@ const getMyBlockedUsers = async (userId: string, query: IQuery) => {
   };
 };
 
+/*
+ * Everyone this user blocked or was blocked by (community feed and
+ * comments hide both directions).
+ */
+const getBlockedUserIds = async (userId: string) => {
+  const blocks = await prisma.userBlock.findMany({
+    where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    select: { blockerId: true, blockedId: true },
+  });
+
+  return [
+    ...new Set(
+      blocks.map((block) =>
+        block.blockerId === userId ? block.blockedId : block.blockerId,
+      ),
+    ),
+  ];
+};
+
 export const UserBlockService = {
   getBlockState,
+  getBlockedUserIds,
   blockUser,
   unblockUser,
   getMyBlockedUsers,

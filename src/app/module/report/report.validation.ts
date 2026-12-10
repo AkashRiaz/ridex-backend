@@ -2,9 +2,12 @@ import { z } from "zod";
 import { REPORT_ACTIONS } from "./report.interface";
 
 export const CreateReportZodSchema = z.object({
-  targetType: z.enum(["LISTING", "USER", "REVIEW", "MESSAGE"], {
-    message: "Choose what you are reporting",
-  }),
+  targetType: z.enum(
+    ["LISTING", "USER", "REVIEW", "MESSAGE", "POST", "COMMENT"],
+    {
+      message: "Choose what you are reporting",
+    },
+  ),
   targetId: z.uuid("Invalid target ID"),
   reason: z.enum(
     [

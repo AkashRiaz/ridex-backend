@@ -1,0 +1,54 @@
+// Comments with nested replies. A top-level comment has no parent and no
+// root; every reply points at its direct parent and at the top-level
+// comment of its thread (rootId), so a thread loads in one query.
+model PostComment {
+  id String @id @default(uuid())
+
+  postId String
+
+  authorId String
+
+  parentId String?
+
+  rootId String?
+
+  body String
+
+  status CommentStatus @default(VISIBLE)
+
+  likeCount Int @default(0)
+
+  // top-level comments: replies in the whole thread
+  replyCount Int @default(0)
+
+  editedAt DateTime?
+
+  // moderation
+  removedAt DateTime?
+
+  removedById String?
+
+  removedReason String?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  author User @relation("PostCommentsAuthored", fields: [authorId], references: [id], onDelete: Cascade)
+
+  parent PostComment? @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+
+  replies PostComment[] @relation("CommentReplies")
+
+  likes PostCommentLike[]
+
+  reports Report[]
+
+  @@index([postId, rootId, createdAt])
+  @@index([rootId, createdAt])
+  @@index([parentId])
+  @@index([authorId])
+  @@map("post_comments")
+}

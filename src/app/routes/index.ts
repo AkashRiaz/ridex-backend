@@ -37,6 +37,8 @@ import { PaymentRoutes } from "../module/payment/payment.route";
 import { PlanRoutes } from "../module/plan/plan.route";
 import { ReferralRoutes } from "../module/referral/referral.route";
 import { SubscriptionRoutes } from "../module/subscription/subscription.route";
+import { PostRoutes } from "../module/post/post.route";
+import { CommentRoutes } from "../module/comment/comment.route";
 
 const router = Router();
 
@@ -91,6 +93,10 @@ const moduleRoutes: TModuleRoute[] = [
   { path: "/cms", route: CmsRoutes },
   { path: "/blog", route: BlogRoutes },
   { path: "/seo", route: SeoRoutes },
+
+  // Phase 3: community
+  { path: "/posts", route: PostRoutes },
+  { path: "/comments", route: CommentRoutes },
 ];
 
 moduleRoutes.forEach((moduleRoute) => {

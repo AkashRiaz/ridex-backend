@@ -9,6 +9,8 @@ export const REPORT_ACTIONS = [
   "TAKE_DOWN_LISTING",
   "BLOCK_USER",
   "HIDE_REVIEW",
+  "REMOVE_POST",
+  "REMOVE_COMMENT",
 ] as const;
 
 export type TReportAction = (typeof REPORT_ACTIONS)[number];

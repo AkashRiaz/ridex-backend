@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.19.0] — Phase 3 · Part 1a: community posts and comments (2026-12-10)
+
+### Added
+- **Models** (migration `community_posts`, additive only): `Post`, `PostMedia`, `PostLike`, `PostSave`, `PostComment` and `PostCommentLike`, plus the enums `PostStatus`, `PostMediaType` and `CommentStatus`.
+  - `ReportTargetType` gains POST and COMMENT, and reports have typed `postId` / `commentId` columns.
+  - New notification category COMMUNITY (in-app on, email off) with POST_COMMENTED, COMMENT_REPLIED, POST_REMOVED and COMMENT_REMOVED.
+- **`post` module** (`/api/v1/posts`). Buyers, sellers, dealers, dealer staff and inspectors can post:
+  - **Content:** text (up to 3000 characters) with up to 10 photos or one video.
+  - **Shoppable posts:** a post can link one of the author's own live listings; dealer staff can link the dealer's listings. If the listing is later sold, it stays on the post with `isAvailable: false`.
+  - **Videos:**
+    - The browser uploads straight to Cloudinary using `POST /posts/video-signature`. The signed folder is per user.
+    - The API then reads the real format, size (at most 100 MB) and length (at most 3 minutes) from Cloudinary. A video whose length can't be read is rejected.
+  - **Feed:** `GET /posts`, newest first, with cursor paging and `authorId` / `listingId` filters. It hides removed posts, blocked or deleted authors, and anyone the viewer blocked or who blocked the viewer.
+  - **Lists:** `GET /posts/me` includes removed posts with the reason. `GET /posts/saved` is newest save first. `GET /posts/:id/likes` lists who liked a post.
+  - **Interactions:** like and save are idempotent `PUT` / `DELETE`. Share counts once per person (or per IP for guests) per post per day.
+  - **Editing and deleting:**
+    - The author can edit text and the linked listing, and add or remove photos.
+    - The author deletes their own post; admins can delete any post (audited).
+    - Cloudinary files are deleted after the database commit.
+  - **Rate limit:** 10 posts per hour.
+- **`comment` module** (`/api/v1/comments`):
+  - **Threads:** comments support nested replies. Every reply stores its parent and its thread's top-level comment, so a thread loads in one query at any depth and replies show "replying to".
+  - **Lists:** top-level comments newest first; replies oldest first.
+  - **Comment actions:** edit, like, and delete. A comment that has replies is kept as a "deleted" placeholder instead of being removed.
+  - **Limits:** you can't reply to a deleted or removed comment, or to someone on either side of a block. 30 comments per 10 minutes.
+- **Moderation:**
+  - Moderators and admins can remove and restore posts and comments with a reason. Each change is audited and the author is notified.
+  - `GET /posts/admin` lists posts with status counts and report counts.
+- **Reports:**
+  - Posts and comments can be reported.
+  - New resolve actions: REMOVE_POST and REMOVE_COMMENT.
+  - BLOCK_USER also works on the author of a reported post or comment.
+  - The report queue includes the post or comment with its author.
+- **Notifications:**
+  - The post author is told about new comments.
+  - The person replied to is told about the reply, once, even if they also wrote the post.
+  - Authors are told when their post or comment is removed.
+- **Helpers:**
+  - `helper/cursorPagination.ts`: opaque `(createdAt, id)` cursors, `{ limit, nextCursor, hasMore }`.
+  - `signDirectUpload` and `getCloudinaryVideo` in `uploadToCloudinary.ts`.
+  - Image uploads now also return width and height.
+  - `UserBlockService.getBlockedUserIds`.
+- **Demo seed:** `seedDemoCommunity` adds five posts:
+  - a question with a nested reply thread
+  - two shoppable posts (seller and dealer) with photos
+  - a ride post with a video (Cloudinary's public sample clip; skipped if it can't be fetched)
+  - one removed post for the moderation page
+
+  Likes and saves are seeded, and counters are recalculated from the rows.
+
+### Tests
+- `tests/post.rules.test.ts`: content, video and shoppable rules, access rules, validation, and the cursor helpers.
+- `tests/comment.rules.test.ts`: threads, placeholders, permissions and validation.
+- `tests/post.flow.test.ts`: integration over HTTP, covering posts, likes, saves, shares, a nested thread, blocking, moderation and post reports. It skips unless `DATABASE_URL_TEST` is set.
+
+### Docs
+- Postman: new "Posts" (18 requests) and "Comments" (10 requests) folders, and the report descriptions now list POST / COMMENT targets and the new actions.
+
 ## [0.18.1] — Phase 2 review (2026-12-10)
 
 ### Fixed

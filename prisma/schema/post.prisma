@@ -1,0 +1,56 @@
+// A community feed post (Phase 3): text, up to 10 images or 1 video,
+// and optionally one of the author's own listings ("shoppable post").
+model Post {
+  id String @id @default(uuid())
+
+  authorId String
+
+  // plain text; links are made clickable when shown
+  body String @default("")
+
+  // shoppable post: one of the author's (or their dealer's) listings
+  listingId String?
+
+  status PostStatus @default(PUBLISHED)
+
+  // counters, changed in the same transaction as the like / comment / save
+  likeCount Int @default(0)
+
+  commentCount Int @default(0)
+
+  shareCount Int @default(0)
+
+  saveCount Int @default(0)
+
+  editedAt DateTime?
+
+  // moderation
+  removedAt DateTime?
+
+  removedById String?
+
+  removedReason String?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  author User @relation("PostsAuthored", fields: [authorId], references: [id], onDelete: Cascade)
+
+  listing Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+
+  media PostMedia[]
+
+  likes PostLike[]
+
+  saves PostSave[]
+
+  comments PostComment[]
+
+  reports Report[]
+
+  @@index([status, createdAt, id])
+  @@index([authorId, createdAt])
+  @@index([listingId])
+  @@map("posts")
+}

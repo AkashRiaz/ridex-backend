@@ -19,6 +19,8 @@ type TReportTargetColumns = {
   reportedUserId?: string | null;
   reviewId?: string | null;
   messageId?: string | null;
+  postId?: string | null;
+  commentId?: string | null;
 };
 
 /*
@@ -35,6 +37,10 @@ export const targetColumns = (
       return { reportedUserId: targetId };
     case ReportTargetType.REVIEW:
       return { reviewId: targetId };
+    case ReportTargetType.POST:
+      return { postId: targetId };
+    case ReportTargetType.COMMENT:
+      return { commentId: targetId };
     default:
       return { messageId: targetId };
   }
@@ -45,6 +51,8 @@ export const targetIdOf = (report: TReportTargetColumns) =>
   report.reportedUserId ??
   report.reviewId ??
   report.messageId ??
+  report.postId ??
+  report.commentId ??
   "";
 
 export const targetKey = (
@@ -59,13 +67,17 @@ const ACTION_TARGETS: Record<
   ReportTargetType[]
 > = {
   TAKE_DOWN_LISTING: [ReportTargetType.LISTING],
-  // blocks the reported user, the seller of the reported listing, or the sender of the message
+  // blocks the reported user, or the author of the reported listing / message / post / comment
   BLOCK_USER: [
     ReportTargetType.USER,
     ReportTargetType.LISTING,
     ReportTargetType.MESSAGE,
+    ReportTargetType.POST,
+    ReportTargetType.COMMENT,
   ],
   HIDE_REVIEW: [ReportTargetType.REVIEW],
+  REMOVE_POST: [ReportTargetType.POST],
+  REMOVE_COMMENT: [ReportTargetType.COMMENT],
 };
 
 export const assertActionAllowed = (

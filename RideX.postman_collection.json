@@ -216,6 +216,14 @@
     {
       "key": "blogCategoryId",
       "value": ""
+    },
+    {
+      "key": "postId",
+      "value": ""
+    },
+    {
+      "key": "commentId",
+      "value": ""
     }
   ],
   "auth": {
@@ -1994,7 +2002,7 @@
               "mode": "raw",
               "raw": "{\n  \"targetType\": \"LISTING\",\n  \"targetId\": \"{{listingId}}\",\n  \"reason\": \"WRONG_INFO\",\n  \"details\": \"Mileage looks wrong\"\n}"
             },
-            "description": "Signed in. targetType: LISTING | USER | REVIEW | MESSAGE (participants only, never your own or a system message). reason: SCAM | FAKE_LISTING | WRONG_INFO | DUPLICATE | ALREADY_SOLD | OFFENSIVE | HARASSMENT | SPAM | OTHER. One open report per target; 10 per hour."
+            "description": "Signed in. targetType: LISTING | USER | REVIEW | MESSAGE (participants only, never your own or a system message) | POST | COMMENT (never your own). reason: SCAM | FAKE_LISTING | WRONG_INFO | DUPLICATE | ALREADY_SOLD | OFFENSIVE | HARASSMENT | SPAM | OTHER. One open report per target; 10 per hour."
           },
           "event": [
             {
@@ -2068,7 +2076,7 @@
               "mode": "raw",
               "raw": "{\n  \"status\": \"RESOLVED\",\n  \"resolutionNote\": \"Scam confirmed\",\n  \"action\": \"TAKE_DOWN_LISTING\"\n}"
             },
-            "description": "Moderator, admin. RESOLVED and DISMISSED need `resolutionNote`. action: NONE | TAKE_DOWN_LISTING | HIDE_REVIEW | BLOCK_USER (admins only). Resolving also closes the other open reports on the same target."
+            "description": "Moderator, admin. RESOLVED and DISMISSED need `resolutionNote`. action: NONE | TAKE_DOWN_LISTING | HIDE_REVIEW | REMOVE_POST | REMOVE_COMMENT | BLOCK_USER (admins only; also the author of a reported post or comment). Resolving also closes the other open reports on the same target."
           }
         }
       ]
@@ -5355,6 +5363,372 @@
             "auth": {
               "type": "noauth"
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Posts",
+      "item": [
+        {
+          "name": "Create Post",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/posts",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"body\": \"Fresh service done, new tyres. Test rides this weekend!\", \"listingId\": \"{{listingId}}\"}"
+                }
+              ]
+            },
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. multipart: up to 10 `images` + `data` JSON. Photos OR one video (from Get Video Upload Signature), not both. `listingId` makes it shoppable: your own live listing (dealer staff: the dealer's). Needs text, media or a listing. 10 posts per hour."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('postId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Video Post",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/posts",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Sunday ride to Gazipur\",\n  \"video\": {\n    \"publicId\": \"ridex/posts/videos/<yourUserId>/<id>\"\n  }\n}"
+            },
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Upload the video from the browser to Cloudinary first (see Get Video Upload Signature), then send its public_id. The API reads the real format, size (max 100 MB) and length (max 3 min) from Cloudinary."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('postId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Video Upload Signature",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/posts/video-signature",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Signed params for one direct upload: POST multipart to https://api.cloudinary.com/v1_1/<cloudName>/video/upload with file, api_key, timestamp, signature and folder. The folder is signed, so the upload can only land in your own folder."
+          }
+        },
+        {
+          "name": "Get Feed",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/posts?limit=10&cursor=&authorId=&listingId=",
+            "description": "Public; signed-in users also get isLiked / isSaved and never see users they blocked or who blocked them. Published posts, newest first. Cursor paged: `?limit=` (max 30) and `?cursor=` from `meta.nextCursor`; meta = { limit, nextCursor, hasMore }."
+          }
+        },
+        {
+          "name": "Get My Posts",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/posts/me?limit=10",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Your posts, removed ones included with `removedReason`. Cursor paged: `?limit=` (max 30) and `?cursor=` from `meta.nextCursor`; meta = { limit, nextCursor, hasMore }."
+          }
+        },
+        {
+          "name": "Get Saved Posts",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/posts/saved?limit=10",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Newest save first, with `savedAt`. Cursor paged: `?limit=` (max 30) and `?cursor=` from `meta.nextCursor`; meta = { limit, nextCursor, hasMore }."
+          }
+        },
+        {
+          "name": "Get Posts (moderation)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/posts/admin?status=&authorId=&searchTerm=&page=1&limit=20",
+            "description": "SUPER_ADMIN, ADMIN, MODERATOR. Page/limit meta plus `statusCounts`; each row has `reportCount`. status: PUBLISHED | REMOVED."
+          }
+        },
+        {
+          "name": "Get Post",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/posts/{{postId}}",
+            "description": "Public. A removed post is 404 except for its author and moderators."
+          }
+        },
+        {
+          "name": "Update Post",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/posts/{{postId}}",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"body\": \"Price dropped!\", \"removeMediaIds\": []}"
+                }
+              ]
+            },
+            "description": "Author only, published posts only. multipart: new `images` + `data` JSON. `listingId: null` unlinks the listing; `removeMediaIds` drops photos or the video."
+          }
+        },
+        {
+          "name": "Delete Post",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/posts/{{postId}}",
+            "description": "The author, or SUPER_ADMIN / ADMIN (audited). Media is deleted from Cloudinary; likes, saves and comments go with the post."
+          }
+        },
+        {
+          "name": "Like Post",
+          "request": {
+            "method": "PUT",
+            "url": "{{apiUrl}}/posts/{{postId}}/like",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Idempotent. Returns { liked, likeCount }. 409 on a removed post (404 for anyone but its author)."
+          }
+        },
+        {
+          "name": "Unlike Post",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/posts/{{postId}}/like",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Idempotent."
+          }
+        },
+        {
+          "name": "Save Post",
+          "request": {
+            "method": "PUT",
+            "url": "{{apiUrl}}/posts/{{postId}}/save",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Idempotent."
+          }
+        },
+        {
+          "name": "Unsave Post",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/posts/{{postId}}/save",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Idempotent."
+          }
+        },
+        {
+          "name": "Share Post",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/posts/{{postId}}/share",
+            "description": "Public. Counts a share once per person (or per IP for guests) per post per day. Returns { shareCount }."
+          }
+        },
+        {
+          "name": "Get Post Likes",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/posts/{{postId}}/likes?limit=20",
+            "description": "Public. Who liked the post, newest first. Cursor paged: `?limit=` (max 30) and `?cursor=` from `meta.nextCursor`; meta = { limit, nextCursor, hasMore }."
+          }
+        },
+        {
+          "name": "Remove Post (moderation)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/posts/{{postId}}/admin/remove",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Off-topic spam\"\n}"
+            },
+            "description": "SUPER_ADMIN, ADMIN, MODERATOR. Hides the post and notifies the author with the reason (audited)."
+          }
+        },
+        {
+          "name": "Restore Post (moderation)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/posts/{{postId}}/admin/restore",
+            "description": "SUPER_ADMIN, ADMIN, MODERATOR. Audited."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comments",
+      "item": [
+        {
+          "name": "Get Comments",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/comments?postId={{postId}}&limit=10",
+            "description": "Public. Top-level comments, newest first. A deleted comment with replies stays as a placeholder (status DELETED, empty body, author null). Cursor paged: `?limit=` (max 30) and `?cursor=` from `meta.nextCursor`; meta = { limit, nextCursor, hasMore }."
+          }
+        },
+        {
+          "name": "Create Comment",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/comments",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"postId\": \"{{postId}}\",\n  \"body\": \"Is the price negotiable?\"\n}"
+            },
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Notifies the post author. 30 comments per 10 minutes."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('commentId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reply to Comment",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/comments",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"postId\": \"{{postId}}\",\n  \"parentId\": \"{{commentId}}\",\n  \"body\": \"Yes, a little.\"\n}"
+            },
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. `parentId` can be any visible comment; every reply is stored under its thread's top-level comment (`rootId`) and shows `replyTo`. Notifies the person replied to."
+          }
+        },
+        {
+          "name": "Get Replies",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/comments/{{commentId}}/replies?limit=20",
+            "description": "Public. A thread's replies, oldest first. Top-level comments only (400 otherwise). Cursor paged: `?limit=` (max 30) and `?cursor=` from `meta.nextCursor`; meta = { limit, nextCursor, hasMore }."
+          }
+        },
+        {
+          "name": "Update Comment",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/comments/{{commentId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Is the price negotiable? Cash buyer.\"\n}"
+            },
+            "description": "Author only, visible comments only."
+          }
+        },
+        {
+          "name": "Delete Comment",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/comments/{{commentId}}",
+            "description": "The author, or SUPER_ADMIN / ADMIN (audited). With replies it becomes a placeholder (`softDeleted: true`)."
+          }
+        },
+        {
+          "name": "Like Comment",
+          "request": {
+            "method": "PUT",
+            "url": "{{apiUrl}}/comments/{{commentId}}/like",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Idempotent."
+          }
+        },
+        {
+          "name": "Unlike Comment",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/comments/{{commentId}}/like",
+            "description": "BUYER, SELLER, DEALER, DEALER_STAFF, INSPECTOR. Idempotent."
+          }
+        },
+        {
+          "name": "Remove Comment (moderation)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/comments/{{commentId}}/admin/remove",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Harassment\"\n}"
+            },
+            "description": "SUPER_ADMIN, ADMIN, MODERATOR. Notifies the author (audited)."
+          }
+        },
+        {
+          "name": "Restore Comment (moderation)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/comments/{{commentId}}/admin/restore",
+            "description": "SUPER_ADMIN, ADMIN, MODERATOR. Deleted comments can't be restored."
           }
         }
       ]
