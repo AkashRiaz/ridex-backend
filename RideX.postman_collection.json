@@ -196,6 +196,26 @@
     {
       "key": "referralId",
       "value": ""
+    },
+    {
+      "key": "bannerId",
+      "value": ""
+    },
+    {
+      "key": "homeSectionId",
+      "value": ""
+    },
+    {
+      "key": "cmsPageId",
+      "value": ""
+    },
+    {
+      "key": "blogPostId",
+      "value": ""
+    },
+    {
+      "key": "blogCategoryId",
+      "value": ""
     }
   ],
   "auth": {
@@ -209,6 +229,20 @@
     ]
   },
   "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// relative dates, so requests with future-only fields never go stale",
+          "const inDays = (days) => new Date(Date.now() + days * 86400000).toISOString();",
+          "pm.variables.set('inTwoDays', inDays(2));",
+          "pm.variables.set('inThreeDays', inDays(3));",
+          "pm.variables.set('inThirtyDays', inDays(30));",
+          "pm.variables.set('inTwoWeeksDate', inDays(14).slice(0, 10));"
+        ]
+      }
+    },
     {
       "listen": "test",
       "script": {
@@ -2776,7 +2810,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"date\": \"2026-12-16\",\n  \"reason\": \"Victory Day\"\n}"
+              "raw": "{\n  \"date\": \"{{inTwoWeeksDate}}\",\n  \"reason\": \"Workshop closed\"\n}"
             },
             "description": "SELLER / DEALER. A local calendar day (YYYY-MM-DD), today up to a year ahead. Existing bookings that day stay active; `affectedBookings` tells how many."
           },
@@ -3656,7 +3690,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fullName\": \"Tanvir Hasan\",\n  \"phone\": \"01811223344\",\n  \"source\": \"PHONE\",\n  \"listingId\": \"{{listingId}}\",\n  \"note\": \"Asked about the price. Call back after 5 pm.\",\n  \"nextFollowUpAt\": \"2026-12-01T11:00:00.000Z\"\n}"
+              "raw": "{\n  \"fullName\": \"Tanvir Hasan\",\n  \"phone\": \"01811223344\",\n  \"source\": \"PHONE\",\n  \"listingId\": \"{{listingId}}\",\n  \"note\": \"Asked about the price. Call back after 5 pm.\",\n  \"nextFollowUpAt\": \"{{inTwoDays}}\"\n}"
             }
           },
           "event": [
@@ -3738,7 +3772,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone\": \"01811223344\",\n  \"nextFollowUpAt\": \"2026-12-02T10:00:00.000Z\"\n}"
+              "raw": "{\n  \"phone\": \"01811223344\",\n  \"nextFollowUpAt\": \"{{inThreeDays}}\"\n}"
             }
           }
         },
@@ -4434,6 +4468,50 @@
           }
         },
         {
+          "name": "bKash Callback (reference path)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/payments/bkash/callback?paymentID={{mockGatewayReference}}&status=success",
+            "description": "Public. The path the reference project uses for bKash (set BKASH_CALLBACK_URL to it). Same as GET /payments/callback/bkash: verifies with bKash, then redirects (302) to FRONTEND_URL/payment/success|failed|cancel|pending. bKash sends ?paymentID=&status=success|failure|cancel.",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "SSLCommerz Callback (form POST)",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/payments/callback/sslcommerz?outcome=success",
+            "description": "Public. SSLCommerz POSTs a form here when the customer returns (success_url / fail_url / cancel_url carry ?outcome=success|failure|cancel). The API validates val_id with SSLCommerz, then redirects (302) to the frontend result page. Only works with a real SSLCommerz sandbox payment.",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "tran_id",
+                  "value": "RX-TRANSACTION-ID",
+                  "type": "text"
+                },
+                {
+                  "key": "val_id",
+                  "value": "SSLCOMMERZ-VAL-ID",
+                  "type": "text"
+                },
+                {
+                  "key": "status",
+                  "value": "VALID",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "Mock Webhook (signed)",
           "request": {
             "method": "POST",
@@ -4584,7 +4662,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"EID2026\",\n  \"description\": \"Eid offer\",\n  \"discountType\": \"PERCENT\",\n  \"value\": 20,\n  \"maxDiscount\": 400,\n  \"appliesTo\": \"ALL\",\n  \"endsAt\": \"2026-12-31T18:00:00.000Z\",\n  \"maxRedemptions\": 200,\n  \"perUserLimit\": 1\n}"
+              "raw": "{\n  \"code\": \"EID2026\",\n  \"description\": \"Eid offer\",\n  \"discountType\": \"PERCENT\",\n  \"value\": 20,\n  \"maxDiscount\": 400,\n  \"appliesTo\": \"ALL\",\n  \"endsAt\": \"{{inThirtyDays}}\",\n  \"maxRedemptions\": 200,\n  \"perUserLimit\": 1\n}"
             }
           },
           "event": [
@@ -4696,6 +4774,586 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"reason\": \"Same person, two accounts\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analytics",
+      "description": "Phase 2 · Part 6. Engagement per listing per local day (`listing_daily_stats`): views (unique per viewer per 24h, never the owner), saves, chats started, opening offers and test-ride requests are counted by event handlers; sales come from `listings.soldAt`. Platform endpoints are cached in Redis for `DASHBOARD_CACHE_SECONDS`. Existing data is backfilled with `npm run analytics:backfill` (views are tracked from deploy). `range=7d|30d|90d|12m` (default 30d, unknown values fall back to 30d). 7d/30d/90d → one point per local day in `TIMEZONE`; 12m → one point per month (`date` = \"YYYY-MM\"), the current month plus the 11 before it. Empty buckets are 0.",
+      "item": [
+        {
+          "name": "My Analytics Overview",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/analytics/me/overview?range=30d",
+            "description": "SELLER, DEALER, DEALER_STAFF (MANAGER only; SALES → 403). Dealer staff see their dealer's listings. Totals (views, saves, chats, offers, testRides, sold), `previous`, `changes`, `rates` (saveRate, chatRate, intentRate, closeRate in %), `funnel`, `series`, live/sold listing counts, lifetime views and the top 5 live listings by views in the range. `funnel`: Views → Saves → Chats → Offers / test rides → Sold, each with `fromPrevious` and `fromStart` (%). Counts are events in the range (not unique people) and rates are capped at 100%. `changes` compares each total with the previous period of the same length (null when it was 0). `trackingSince`: first day with recorded views (views before it exist only in the lifetime `viewsCount`)."
+          }
+        },
+        {
+          "name": "My Listings Analytics",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/analytics/me/listings?range=30d&sortBy=views&sortOrder=desc&page=1&limit=10",
+            "description": "SELLER, DEALER, DEALER_STAFF (MANAGER). One row per listing with views, saves, chats, offers, testRides and `chatRate` (chats / views, %) in the range, plus lifetime `viewsCount`. Filters: `searchTerm` (title), `status` (DRAFT|PENDING|APPROVED|REJECTED|SOLD|EXPIRED). `sortBy`: views|saves|chats|offers|testRides|chatRate|viewsCount|price|createdAt (unknown → views). Paginated with the standard `meta`."
+          }
+        },
+        {
+          "name": "Listing Analytics",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/analytics/listings/{{listingId}}?range=30d",
+            "description": "The listing's seller, their dealer's managers, SUPER_ADMIN, ADMIN (403 for anyone else, 404 for a missing or deleted listing). Listing summary with `daysLive`, `lifetime` counts, `sellerAverage` (the seller's average per live or sold listing over the same range), totals, changes, rates, funnel and series. `funnel`: Views → Saves → Chats → Offers / test rides → Sold, each with `fromPrevious` and `fromStart` (%). Counts are events in the range (not unique people) and rates are capped at 100%. `changes` compares each total with the previous period of the same length (null when it was 0). `trackingSince`: first day with recorded views (views before it exist only in the lifetime `viewsCount`)."
+          }
+        },
+        {
+          "name": "Platform Overview",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/analytics/platform/overview?range=30d",
+            "description": "SUPER_ADMIN, ADMIN. Users: total, new in range (+change), active in range (`lastLoginAt`), by role, series by role group (buyers, sellers, dealers incl. staff, others). Listings: submitted (+change), approved, sold, expired, sell-through rate (sold / (sold + expired)), median days from approval to sale, series, live listings by vehicle type and top 8 divisions. Platform-wide `engagement` (totals, changes, rates, funnel, series)."
+          }
+        },
+        {
+          "name": "Platform Revenue",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/analytics/platform/revenue?range=12m",
+            "description": "SUPER_ADMIN, ADMIN. Money collected through real gateways (INTERNAL excluded, same rule as the dashboard billing block) by `paidAt`; refunds by `refundedAt`. Totals: collected, refunded, net, payments, paying users, ARPPU, change vs the previous period. Splits: by purpose (subscriptions, boosts), by gateway, by plan. Series: subscriptions, boosts, refunded, payments per bucket. Amounts in `currency`."
+          }
+        },
+        {
+          "name": "Brand Analytics",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/analytics/platform/brands?range=30d&sortBy=views&sortOrder=desc&page=1&limit=10",
+            "description": "SUPER_ADMIN, ADMIN. Brands that have listings, with live listings, new listings (submitted in range), sold in range, views/saves/chats in range and median live price. Filters: `searchTerm` (brand name), `vehicleTypeId`. `sortBy`: views|saves|chats|liveListings|newListings|sold|medianPrice|name (unknown → views). Paginated with the standard `meta`."
+          }
+        }
+      ]
+    },
+    {
+      "name": "CMS",
+      "description": "Phase 2 · Part 7. Homepage banners, curated homepage sections and static pages. Admin routes: SUPER_ADMIN, ADMIN. Every banner/section change clears the cached `GET /cms/home` (cached for `HOME_CACHE_SECONDS`). Links (`ctaUrl`) must be a site path starting with `/` or an `https://` URL. Page bodies are Markdown.",
+      "item": [
+        {
+          "name": "Home Content",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/home",
+            "description": "Public. Live banners `{ top, middle }` (active and inside `startsAt`/`endsAt`) and up to 10 live sections with their listing cards. Sections with no live listings are left out; a section that fails is skipped, never breaking the homepage.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create Banner",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/cms/banners",
+            "description": "SUPER_ADMIN, ADMIN. multipart: `image` (required), optional `mobileImage`, and `data` JSON. `placement` HOME_TOP (slider) | HOME_MIDDLE. Label and link go together. Optional schedule `startsAt` < `endsAt`.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "mobileImage",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"title\": \"Find your next ride\", \"subtitle\": \"Verified bikes near you\", \"ctaLabel\": \"Browse bikes\", \"ctaUrl\": \"/listings\", \"placement\": \"HOME_TOP\", \"sortOrder\": 0, \"isActive\": true, \"startsAt\": null, \"endsAt\": null}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('bannerId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get All Banners",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/banners?placement=&isActive=&searchTerm=&page=1&limit=50",
+            "description": "SUPER_ADMIN, ADMIN. Ordered by placement and sortOrder. `isLive` = active and inside its schedule now."
+          }
+        },
+        {
+          "name": "Get Banner",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/banners/{{bannerId}}",
+            "description": "SUPER_ADMIN, ADMIN. "
+          }
+        },
+        {
+          "name": "Update Banner",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/cms/banners/{{bannerId}}",
+            "description": "SUPER_ADMIN, ADMIN. multipart, every field optional; new files replace the old images (old ones are deleted). `removeMobileImage: true` drops the mobile crop. Send `null` to clear subtitle, link or dates.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "mobileImage",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"title\": \"Find your next ride today\", \"startsAt\": null}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reorder Banners",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/cms/banners/reorder",
+            "description": "SUPER_ADMIN, ADMIN. `sortOrder` becomes each banner's position in `ids`.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"{{bannerId}}\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Banner",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/cms/banners/{{bannerId}}",
+            "description": "SUPER_ADMIN, ADMIN. Also deletes its images."
+          }
+        },
+        {
+          "name": "Create Home Section (hand-picked)",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/cms/sections",
+            "description": "SUPER_ADMIN, ADMIN. MANUAL: `listingIds` (1–24, kept in order; only live ones are shown). `itemLimit` 4–12. Returns the section with the `listings` it would show now.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Editor's picks\",\n  \"subtitle\": \"Hand-picked bikes\",\n  \"type\": \"MANUAL\",\n  \"listingIds\": [\n    \"{{listingId}}\"\n  ],\n  \"itemLimit\": 6,\n  \"sortOrder\": 0,\n  \"isActive\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('homeSectionId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Home Section (saved filter)",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/cms/sections",
+            "description": "SUPER_ADMIN, ADMIN. QUERY: a saved search with keys `searchTerm, vehicleType, brand (comma slugs), condition (NEW,USED,RECONDITIONED), minPrice, maxPrice, minYear, maxYear, maxMileage, division, district, sortBy`. Unknown keys are rejected; unknown brands or vehicle types → 400.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Under ৳2 lakh\",\n  \"type\": \"QUERY\",\n  \"query\": {\n    \"maxPrice\": 200000,\n    \"sortBy\": \"newest\"\n  },\n  \"itemLimit\": 8\n}"
+            }
+          }
+        },
+        {
+          "name": "Get All Home Sections",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/sections?isActive=&searchTerm=&page=1&limit=50",
+            "description": "SUPER_ADMIN, ADMIN. "
+          }
+        },
+        {
+          "name": "Get Home Section",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/sections/{{homeSectionId}}",
+            "description": "SUPER_ADMIN, ADMIN. With `listings` (preview of what the homepage shows now)."
+          }
+        },
+        {
+          "name": "Update Home Section",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/cms/sections/{{homeSectionId}}",
+            "description": "SUPER_ADMIN, ADMIN. Every field optional. Switching `type` checks the merged section (MANUAL needs listings, QUERY a filter).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Editor's picks this week\",\n  \"itemLimit\": 8\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Home Section",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/cms/sections/{{homeSectionId}}",
+            "description": "SUPER_ADMIN, ADMIN. "
+          }
+        },
+        {
+          "name": "Public Pages",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/pages/public",
+            "description": "Public. Published pages (title, slug, showInFooter, updatedAt) for the footer.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Page by Slug",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/pages/slug/about",
+            "description": "Public. Published pages only (drafts → 404).",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create Page",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/cms/pages",
+            "description": "SUPER_ADMIN, ADMIN. Slug generated from the title when omitted (409 on clash). Publishing sets `publishedAt`. SEO: metaTitle ≤ 70, metaDescription ≤ 170, ogImageUrl https only, noIndex.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Shipping & delivery\",\n  \"body\": \"## How delivery works\\n\\nMarkdown content…\",\n  \"status\": \"DRAFT\",\n  \"showInFooter\": false,\n  \"sortOrder\": 5,\n  \"metaTitle\": \"Shipping & delivery\",\n  \"metaDescription\": \"How bikes bought on the marketplace are delivered.\",\n  \"noIndex\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('cmsPageId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get All Pages",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/pages?status=&searchTerm=&sortBy=sortOrder&sortOrder=asc&page=1&limit=20",
+            "description": "SUPER_ADMIN, ADMIN. Without bodies."
+          }
+        },
+        {
+          "name": "Get Page",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/cms/pages/{{cmsPageId}}",
+            "description": "SUPER_ADMIN, ADMIN. "
+          }
+        },
+        {
+          "name": "Update Page",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/cms/pages/{{cmsPageId}}",
+            "description": "SUPER_ADMIN, ADMIN. Every field optional; send `null` to clear SEO fields.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"PUBLISHED\",\n  \"showInFooter\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Page",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/cms/pages/{{cmsPageId}}",
+            "description": "SUPER_ADMIN, ADMIN. "
+          }
+        }
+      ]
+    },
+    {
+      "name": "Blog",
+      "description": "Phase 2 · Part 7. Posts (Markdown) and categories. A post is public when `status = PUBLISHED` and `publishedAt <= now`; a future `publishedAt` schedules it. Reading time and (when empty) the excerpt are computed from the body. Tags are lowercased and de-duplicated.",
+      "item": [
+        {
+          "name": "Get Posts",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/blog/posts?searchTerm=&category=&tag=&featured=&page=1&limit=12",
+            "description": "Public. Published posts, newest first, without bodies. `category` = slug.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Post by Slug",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/blog/posts/slug/used-bike-inspection-checklist",
+            "description": "Public (optional login). Counts a view once per reader per 24h. Admins can preview drafts and scheduled posts (no view counted). Includes up to 3 `related` posts.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create Post",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/blog/posts",
+            "description": "SUPER_ADMIN, ADMIN. multipart: optional `coverImage` + `data` JSON. Author = the admin. Publishing without `publishedAt` publishes now.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "coverImage",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"title\": \"Choosing your first bike\", \"body\": \"Markdown…\", \"categoryId\": \"{{blogCategoryId}}\", \"tags\": [\"Buying\", \"first bike\"], \"status\": \"PUBLISHED\", \"publishedAt\": null, \"isFeatured\": false, \"metaDescription\": \"What to look for in a first bike.\", \"noIndex\": false}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('blogPostId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get All Posts (admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/blog/posts/admin?status=&categoryId=&searchTerm=&sortBy=updatedAt&sortOrder=desc&page=1&limit=20",
+            "description": "SUPER_ADMIN, ADMIN. `status` = DRAFT | PUBLISHED (public now) | SCHEDULED (published, future date). Rows have `isPublic`."
+          }
+        },
+        {
+          "name": "Get Post",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/blog/posts/{{blogPostId}}",
+            "description": "SUPER_ADMIN, ADMIN. "
+          }
+        },
+        {
+          "name": "Update Post",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/blog/posts/{{blogPostId}}",
+            "description": "SUPER_ADMIN, ADMIN. multipart, every field optional. `removeCoverImage: true` drops the cover. An emptied excerpt is rebuilt from the body.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "coverImage",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"publishedAt\": \"{{inThirtyDays}}\"}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Post",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/blog/posts/{{blogPostId}}",
+            "description": "SUPER_ADMIN, ADMIN. Also deletes the cover image."
+          }
+        },
+        {
+          "name": "Get Categories",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/blog/categories",
+            "description": "Public. With `postCount` of public posts (`?all=true` counts every post).",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create Category",
+          "request": {
+            "method": "POST",
+            "url": "{{apiUrl}}/blog/categories",
+            "description": "SUPER_ADMIN, ADMIN. 409 when the name or slug exists.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Reviews\",\n  \"description\": \"Long-term owner reviews\",\n  \"sortOrder\": 4\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('blogCategoryId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Category",
+          "request": {
+            "method": "PATCH",
+            "url": "{{apiUrl}}/blog/categories/{{blogCategoryId}}",
+            "description": "SUPER_ADMIN, ADMIN. ",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Owner reviews of popular bikes\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Category",
+          "request": {
+            "method": "DELETE",
+            "url": "{{apiUrl}}/blog/categories/{{blogCategoryId}}",
+            "description": "SUPER_ADMIN, ADMIN. 409 while posts use it."
+          }
+        }
+      ]
+    },
+    {
+      "name": "SEO",
+      "description": "Phase 2 · Part 7. Data for the frontend's sitemap.xml (Next `generateSitemaps`). Only indexable URLs: live listings, active dealer storefronts, public blog posts and published pages without noIndex. 5,000 URLs per page; `path` is relative.",
+      "item": [
+        {
+          "name": "Sitemap Index",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/seo/sitemap",
+            "description": "Public. `{ pageSize, pages: { listings, dealers, blog, pages } }` = number of sitemap pages per type.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Sitemap Entries",
+          "request": {
+            "method": "GET",
+            "url": "{{apiUrl}}/seo/sitemap/listings?page=1",
+            "description": "Public. `:type` = listings | dealers | blog | pages (others → 404). `[{ path, lastModified, images? }]`.",
+            "auth": {
+              "type": "noauth"
             }
           }
         }

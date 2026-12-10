@@ -687,7 +687,11 @@ const createCheckout = async (
 // Gateway → us
 // ============================================
 
-const gatewayFromSlug = (slug: string) => GATEWAY_SLUGS[slug.toLowerCase()];
+// own keys only: "/callback/constructor" must not match Object.prototype
+const gatewayFromSlug = (slug: string) => {
+  const key = slug.toLowerCase();
+  return Object.hasOwn(GATEWAY_SLUGS, key) ? GATEWAY_SLUGS[key] : undefined;
+};
 
 const findPaymentForCallback = (
   gateway: PaymentGateway,
@@ -717,7 +721,7 @@ const findPaymentForCallback = (
  * GET|POST /payments/callback/:gateway — the customer's browser comes back.
  * Never throws: the customer is always redirected to a result page.
  */
-const handleCallback = async (
+const paymentCallback = async (
   slug: string,
   query: Record<string, unknown>,
   body: Record<string, unknown>,
@@ -749,7 +753,7 @@ const handleCallback = async (
  * Signature checked, each event stored once (redeliveries are skipped),
  * then the payment is verified with the gateway like a callback.
  */
-const handleWebhook = async (
+const paymentWebhook = async (
   slug: string,
   input: {
     headers: Record<string, string | string[] | undefined>;
@@ -780,12 +784,32 @@ const handleWebhook = async (
     where: { gateway_eventId: { gateway, eventId: parsed.eventId } },
   });
 
+  // a forged (unsigned) event must not claim the ID of the real, signed one
+  const replacesForgery =
+    event?.status === WebhookEventStatus.IGNORED &&
+    !event.signatureValid &&
+    parsed.signatureValid;
+
   if (
     event &&
+    !replacesForgery &&
     (event.status === WebhookEventStatus.PROCESSED ||
       event.status === WebhookEventStatus.IGNORED)
   ) {
     return { received: true, duplicate: true, status: event.status };
+  }
+
+  if (event && replacesForgery) {
+    event = await prisma.paymentWebhookEvent.update({
+      where: { id: event.id },
+      data: {
+        payload: asJson(parsed.payload),
+        signatureValid: true,
+        status: WebhookEventStatus.RECEIVED,
+        error: null,
+        processedAt: null,
+      },
+    });
   }
 
   if (!event) {
@@ -1291,8 +1315,8 @@ const sumCollected = async (since: Date) => {
 
 export const PaymentService = {
   createCheckout,
-  handleCallback,
-  handleWebhook,
+  paymentCallback,
+  paymentWebhook,
   completeMockPayment,
   getMyPayments,
   getAllPayments,

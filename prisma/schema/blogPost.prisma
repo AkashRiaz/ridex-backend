@@ -1,0 +1,64 @@
+/**
+ * Blog articles (Phase 2 · Part 7). body is Markdown.
+ * Public when status = PUBLISHED and publishedAt <= now
+ * (a future publishedAt schedules the post).
+ */
+model BlogPost {
+  id String @id @default(uuid())
+
+  slug String @unique
+
+  title String
+
+  excerpt String @default("")
+
+  body String @default("")
+
+  coverImageUrl String?
+
+  coverImagePublicId String?
+
+  categoryId String?
+
+  tags String[] @default([])
+
+  status ContentStatus @default(DRAFT)
+
+  publishedAt DateTime?
+
+  isFeatured Boolean @default(false)
+
+  // from the body word count (200 words per minute, at least 1)
+  readingMinutes Int @default(1)
+
+  viewsCount Int @default(0)
+
+  authorId String?
+
+  // ============================================
+  // SEO
+  // ============================================
+
+  metaTitle String?
+
+  metaDescription String?
+
+  ogImageUrl String?
+
+  noIndex Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  category BlogCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  author User? @relation("BlogPostAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+  @@index([authorId])
+  @@index([isFeatured])
+  @@index([tags], type: Gin)
+  @@map("blog_posts")
+}

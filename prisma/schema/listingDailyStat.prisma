@@ -1,0 +1,38 @@
+/**
+ * Engagement counts per listing per local day (config.timezone), for analytics.
+ * Written by the analytics event handlers with one upsert per event;
+ * no viewer identity is stored. Sales come from listings.soldAt.
+ */
+model ListingDailyStat {
+  id String @id @default(uuid())
+
+  listingId String
+
+  // platform-local calendar day
+  day DateTime @db.Date
+
+  // unique viewers per 24h (same rule as listings.viewsCount)
+  views Int @default(0)
+
+  // wishlist adds
+  saves Int @default(0)
+
+  // conversations started
+  chats Int @default(0)
+
+  // first offers made by buyers (counters not included)
+  offers Int @default(0)
+
+  // test rides requested
+  testRides Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([listingId, day])
+  @@index([day])
+  @@map("listing_daily_stats")
+}

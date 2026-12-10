@@ -1,4 +1,8 @@
 import { Router } from "express";
+import { AnalyticsRoutes } from "../module/analytics/analytics.route";
+import { BlogRoutes } from "../module/blog/blog.route";
+import { CmsRoutes } from "../module/cms/cms.route";
+import { SeoRoutes } from "../module/seo/seo.route";
 import { AuditLogRoutes } from "../module/auditLog/auditLog.route";
 import { AuthRoutes } from "../module/auth/auth.route";
 import { BrandRoutes } from "../module/brand/brand.route";
@@ -81,6 +85,12 @@ const moduleRoutes: TModuleRoute[] = [
   { path: "/payments", route: PaymentRoutes },
   { path: "/coupons", route: CouponRoutes },
   { path: "/referrals", route: ReferralRoutes },
+  // analytics (Phase 2 · Part 6)
+  { path: "/analytics", route: AnalyticsRoutes },
+  // content & SEO (Phase 2 · Part 7)
+  { path: "/cms", route: CmsRoutes },
+  { path: "/blog", route: BlogRoutes },
+  { path: "/seo", route: SeoRoutes },
 ];
 
 moduleRoutes.forEach((moduleRoute) => {

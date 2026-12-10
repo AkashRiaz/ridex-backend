@@ -1,0 +1,36 @@
+/**
+ * Curated listing rows on the homepage (Phase 2 · Part 7).
+ * MANUAL: the listings in listingIds, in that order (only live ones are shown).
+ * QUERY: a saved search (same keys as GET /search/listings) run at read time.
+ */
+model HomeSection {
+  id String @id @default(uuid())
+
+  title String
+
+  subtitle String?
+
+  type HomeSectionType @default(MANUAL)
+
+  listingIds String[] @default([])
+
+  query Json?
+
+  // how many listings the row shows
+  itemLimit Int @default(8)
+
+  sortOrder Int @default(0)
+
+  isActive Boolean @default(true)
+
+  startsAt DateTime?
+
+  endsAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@map("home_sections")
+}

@@ -7,7 +7,7 @@
  *             seedDemoConversations, seedDemoTrust, seedModerationHistory,
  *             seedVerificationRequests, seedDemoEngagement, seedDemoReviews, seedDemoReports
  *   Phase 2 → seedDemoOffers, seedDemoTestRides, seedDemoSavedSearches, seedFinancePartners,
- *             seedDemoLoanLeads, seedDemoDealers, seedPlans, seedCmsPages
+ *             seedDemoLoanLeads, seedDemoDealers, seedPlans, seedDemoListingStats, seedDemoContent
  *   Phase 3 → seedGroups, seedBadges
  */
 import bcrypt from "bcrypt";
@@ -15,9 +15,11 @@ import { Prisma } from "../../generated/prisma/client";
 import {
   AuditAction,
   AuthProvider,
+  BannerPlacement,
   BillingCycle,
   BoostSource,
   BoostType,
+  ContentStatus,
   CouponDiscountType,
   CouponRedemptionStatus,
   CouponScope,
@@ -25,6 +27,7 @@ import {
   DealerStaffRole,
   DocumentKind,
   EmploymentType,
+  HomeSectionType,
   InventoryImportStatus,
   InvoiceItemType,
   InvoicePurpose,
@@ -71,6 +74,8 @@ import {
   listingMatchesFilters,
   resolveSearchFilters,
 } from "../module/search/search.service";
+import { AnalyticsService } from "../module/analytics/analytics.service";
+import { buildExcerpt, computeReadingMinutes } from "../module/blog/blog.utils";
 import { BoostService } from "../module/boost/boost.service";
 import { formatInvoiceNumber } from "../module/invoice/invoice.utils";
 import { SubscriptionService } from "../module/subscription/subscription.service";
@@ -103,6 +108,8 @@ import {
   BIKE_VEHICLE_TYPE,
 } from "./seedData/bikeCatalog";
 import { createSampleDocumentPng } from "./seedData/sampleDocument";
+import { createSampleBannerPng } from "./seedData/sampleBanner";
+import { SEED_CATEGORIES, SEED_PAGES, SEED_POSTS } from "./seedData/cmsContent";
 import {
   MARKET_LISTINGS,
   SAMPLE_LISTINGS,
@@ -2705,6 +2712,276 @@ export const seedDemoBilling = async (users: TDemoUsers) => {
 };
 
 // ============================================
+// Analytics (Phase 2 · Part 6)
+// ============================================
+
+/*
+ * 90 days of view history for the demo seller's and dealer's live and sold
+ * listings (deterministic per listing: a base level, a weekend bump and a
+ * slow upward trend), then the backfill for saves, chats, offers and test rides.
+ * Real views are only tracked from deploy, so without this the demo charts are flat.
+ * Idempotent: views only go up (GREATEST), re-running writes the same numbers.
+ */
+export const seedDemoListingStats = async (users: TDemoUsers) => {
+  const listings = await prisma.listing.findMany({
+    where: {
+      sellerId: { in: [users.seller.id, users.dealer.id] },
+      status: { in: [ListingStatus.APPROVED, ListingStatus.SOLD] },
+      isDeleted: false,
+    },
+    select: { id: true, approvedAt: true, createdAt: true, soldAt: true },
+  });
+
+  const historyDays = 90;
+  const todayKey = toLocalDateKey(new Date(), config.timezone);
+  const listingIds: string[] = [];
+  const dayKeys: string[] = [];
+  const views: number[] = [];
+
+  for (const listing of listings) {
+    // stable per-listing numbers from the id
+    let hash = 0;
+    for (const char of listing.id)
+      hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    const base = 4 + (hash % 22);
+
+    const startKey = toLocalDateKey(
+      listing.approvedAt ?? listing.createdAt,
+      config.timezone,
+    );
+    const endKey = listing.soldAt
+      ? toLocalDateKey(listing.soldAt, config.timezone)
+      : todayKey;
+
+    for (let offset = historyDays - 1; offset >= 0; offset--) {
+      const dayKey = shiftDateKey(todayKey, -offset);
+      if (dayKey < startKey || dayKey > endKey) continue;
+
+      const weekday = dayOfWeekOf(dayKey);
+      const weekend = weekday === 5 || weekday === 6 ? 1.4 : 1;
+      const trend = 1 + (historyDays - offset) / (historyDays * 2);
+      const noise = ((hash >>> (offset % 16)) % 7) - 3;
+
+      listingIds.push(listing.id);
+      dayKeys.push(dayKey);
+      views.push(Math.max(0, Math.round(base * weekend * trend + noise)));
+    }
+  }
+
+  if (listingIds.length) {
+    await prisma.$executeRaw`
+      INSERT INTO listing_daily_stats ("id", "listingId", "day", "views", "createdAt", "updatedAt")
+      SELECT gen_random_uuid(), x.listing_id, x.day::date, x.views,
+        (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC')
+      FROM unnest(${listingIds}::text[], ${dayKeys}::text[], ${views}::int[]) AS x(listing_id, day, views)
+      ON CONFLICT ("listingId", "day") DO UPDATE SET
+        "views" = GREATEST(listing_daily_stats."views", EXCLUDED."views")
+    `;
+
+    // lifetime counter at least the demo history (raw: must not bump updatedAt)
+    await prisma.$executeRaw`
+      UPDATE listings l SET "viewsCount" = GREATEST(l."viewsCount", s.total)
+      FROM (
+        SELECT "listingId", SUM("views")::int AS total
+        FROM listing_daily_stats
+        WHERE "listingId" = ANY(${[...new Set(listingIds)]}::text[])
+        GROUP BY 1
+      ) s
+      WHERE l."id" = s."listingId"
+    `;
+  }
+
+  const backfilled = await AnalyticsService.backfillListingStats();
+
+  console.log(
+    `Demo analytics created: ${listingIds.length} daily view rows for ${listings.length} listings, ${backfilled} engagement rows backfilled`,
+  );
+};
+
+// ============================================
+// CMS & blog (Phase 2 · Part 7)
+// ============================================
+
+const withBrand = (text: string) =>
+  text.replaceAll("{{brand}}", config.app_name);
+
+/*
+ * Static pages, blog categories and posts (one scheduled), three generated
+ * banners and two homepage sections (hand-picked + a saved filter).
+ * Idempotent: pages, categories and posts by slug; banners and sections
+ * only when none exist yet (so admin edits are never overwritten).
+ */
+export const seedDemoContent = async (users: TDemoUsers) => {
+  const now = new Date();
+  let pages = 0;
+  let posts = 0;
+
+  for (const page of SEED_PAGES) {
+    const exists = await prisma.cmsPage.findUnique({
+      where: { slug: page.slug },
+    });
+    if (exists) continue;
+
+    await prisma.cmsPage.create({
+      data: {
+        slug: page.slug,
+        title: withBrand(page.title),
+        body: withBrand(page.body),
+        status: ContentStatus.PUBLISHED,
+        showInFooter: page.showInFooter,
+        sortOrder: page.sortOrder,
+        metaDescription: withBrand(page.metaDescription),
+        publishedAt: now,
+      },
+    });
+    pages += 1;
+  }
+
+  const categoryIds = new Map<string, string>();
+  for (const category of SEED_CATEGORIES) {
+    const saved = await prisma.blogCategory.upsert({
+      where: { slug: category.slug },
+      update: {},
+      create: category,
+    });
+    categoryIds.set(category.slug, saved.id);
+  }
+
+  for (const post of SEED_POSTS) {
+    const exists = await prisma.blogPost.findUnique({
+      where: { slug: post.slug },
+    });
+    if (exists) continue;
+
+    const body = withBrand(post.body);
+    await prisma.blogPost.create({
+      data: {
+        slug: post.slug,
+        title: withBrand(post.title),
+        body,
+        excerpt: buildExcerpt(body),
+        readingMinutes: computeReadingMinutes(body),
+        categoryId: categoryIds.get(post.categorySlug) ?? null,
+        tags: post.tags,
+        status: ContentStatus.PUBLISHED,
+        publishedAt: new Date(now.getTime() + post.publishOffsetDays * DAY_MS),
+        isFeatured: post.isFeatured,
+        metaDescription: withBrand(post.metaDescription),
+        authorId: users.admin.id,
+      },
+    });
+    posts += 1;
+  }
+
+  let banners = 0;
+  if ((await prisma.banner.count()) === 0) {
+    const designs = [
+      {
+        title: "Find your next ride",
+        subtitle:
+          "Thousands of verified bikes from owners and dealers near you",
+        ctaLabel: "Browse bikes",
+        ctaUrl: "/listings",
+        placement: BannerPlacement.HOME_TOP,
+        colours: [
+          [234, 88, 12],
+          [124, 45, 18],
+        ] as const,
+      },
+      {
+        title: "Sell faster with Pro",
+        subtitle: "More listings and monthly boosts that put your bike on top",
+        ctaLabel: "See plans",
+        ctaUrl: "/pricing",
+        placement: BannerPlacement.HOME_TOP,
+        colours: [
+          [14, 116, 144],
+          [30, 41, 59],
+        ] as const,
+      },
+      {
+        title: "New to buying used?",
+        subtitle: "Our 10-minute inspection checklist keeps you safe",
+        ctaLabel: "Read the guide",
+        ctaUrl: "/blog/used-bike-inspection-checklist",
+        placement: BannerPlacement.HOME_MIDDLE,
+        colours: [
+          [67, 56, 202],
+          [15, 23, 42],
+        ] as const,
+      },
+    ];
+
+    for (const [index, design] of designs.entries()) {
+      const { colours, ...data } = design;
+      const image = await uploadToCloudinary(
+        {
+          buffer: createSampleBannerPng([...colours[0]], [...colours[1]]),
+          mimetype: "image/png",
+          originalname: `banner-${index + 1}.png`,
+          size: 0,
+        } as Express.Multer.File,
+        { folder: `${config.app_name.toLowerCase()}/banners` },
+      );
+
+      await prisma.banner.create({
+        data: {
+          ...data,
+          sortOrder: index,
+          imageUrl: image.secure_url,
+          imagePublicId: image.public_id,
+        },
+      });
+      banners += 1;
+    }
+  }
+
+  let sections = 0;
+  if ((await prisma.homeSection.count()) === 0) {
+    const picks = await prisma.listing.findMany({
+      where: {
+        sellerId: { in: [users.seller.id, users.dealer.id] },
+        status: ListingStatus.APPROVED,
+        isDeleted: false,
+      },
+      orderBy: { viewsCount: "desc" },
+      take: 6,
+      select: { id: true },
+    });
+
+    if (picks.length) {
+      await prisma.homeSection.create({
+        data: {
+          title: "Editor's picks",
+          subtitle: "Hand-picked bikes in great condition",
+          type: HomeSectionType.MANUAL,
+          listingIds: picks.map((pick) => pick.id),
+          itemLimit: 6,
+          sortOrder: 0,
+        },
+      });
+      sections += 1;
+    }
+
+    await prisma.homeSection.create({
+      data: {
+        title: "Under ৳2 lakh",
+        subtitle: "Great first bikes and daily commuters",
+        type: HomeSectionType.QUERY,
+        query: { maxPrice: 200000, sortBy: "newest" },
+        itemLimit: 8,
+        sortOrder: 1,
+      },
+    });
+    sections += 1;
+  }
+
+  console.log(
+    `Demo content created: ${pages} pages, ${posts} blog posts, ${banners} banners, ${sections} home sections`,
+  );
+};
+
+// ============================================
 // Runner
 // ============================================
 
@@ -2737,6 +3014,8 @@ const runSeed = async () => {
       await seedDemoLoanLeads(users);
       await seedDemoDealers(users);
       await seedDemoBilling(users);
+      await seedDemoListingStats(users);
+      await seedDemoContent(users);
     } else {
       console.log("Some demo users are missing. Skipping demo activity.");
     }

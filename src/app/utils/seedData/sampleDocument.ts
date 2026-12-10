@@ -10,7 +10,7 @@ import { deflateSync } from "node:zlib";
 const WIDTH = 640;
 const HEIGHT = 400;
 
-type TRgb = [number, number, number];
+export type TRgb = [number, number, number];
 
 // header colour per document, so the admin can tell them apart at a glance
 const HEADER_COLOUR: Record<string, TRgb> = {
@@ -72,15 +72,21 @@ const pixelAt = (x: number, y: number, header: TRgb): TRgb => {
   return [248, 250, 252];
 };
 
-export const createSampleDocumentPng = (kind: string) => {
-  const header = HEADER_COLOUR[kind] ?? [71, 85, 105];
-  const rowLength = WIDTH * 3 + 1;
-  const raw = Buffer.alloc(rowLength * HEIGHT);
+/*
+ * Minimal RGB PNG encoder for seed images (no image library needed).
+ */
+export const encodeRgbPng = (
+  width: number,
+  height: number,
+  colourAt: (x: number, y: number) => TRgb,
+) => {
+  const rowLength = width * 3 + 1;
+  const raw = Buffer.alloc(rowLength * height);
 
-  for (let y = 0; y < HEIGHT; y++) {
+  for (let y = 0; y < height; y++) {
     raw[y * rowLength] = 0; // filter: none
-    for (let x = 0; x < WIDTH; x++) {
-      const [r, g, b] = pixelAt(x, y, header);
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = colourAt(x, y);
       const offset = y * rowLength + 1 + x * 3;
       raw[offset] = r;
       raw[offset + 1] = g;
@@ -89,8 +95,8 @@ export const createSampleDocumentPng = (kind: string) => {
   }
 
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(WIDTH, 0);
-  ihdr.writeUInt32BE(HEIGHT, 4);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // bit depth
   ihdr[9] = 2; // colour type: RGB
   ihdr[10] = 0;
@@ -103,4 +109,9 @@ export const createSampleDocumentPng = (kind: string) => {
     chunk("IDAT", deflateSync(raw)),
     chunk("IEND", Buffer.alloc(0)),
   ]);
+};
+
+export const createSampleDocumentPng = (kind: string) => {
+  const header = HEADER_COLOUR[kind] ?? [71, 85, 105];
+  return encodeRgbPng(WIDTH, HEIGHT, (x, y) => pixelAt(x, y, header));
 };

@@ -1,5 +1,84 @@
 # Changelog
 
+## [0.18.1] — Phase 2 review (2026-12-10)
+
+### Fixed
+- **Forged webhooks:** a webhook with a bad signature no longer reserves its event ID. Before, a forged event sent first made the gateway's real, signed event with the same ID count as a duplicate, so the payment waited for the hourly reconcile job.
+- `?range=constructor` (and other built-in object names) on the dashboard returned a 500 error; unknown ranges now fall back to the default.
+- `/payments/callback/constructor` and `/payments/webhooks/constructor` matched a built-in object instead of a gateway. They now return 404 (webhook) or the "failed" result page (callback).
+
+### Changed
+- Payment service functions renamed to match their controllers (§A3): `handleCallback` → `paymentCallback`, `handleWebhook` → `paymentWebhook`.
+
+### Tests
+- `tests/offer.flow.test.ts` (integration, over HTTP): amount and listing rules, make → counter → counter → accept, one open offer per chat, outsiders, wrong side, decline with a reason, withdraw, expiry and the expiry sweep.
+- `tests/payment.flow.test.ts` (integration, mock gateway): quote, server-priced invoice with a coupon, idempotent checkout, forged / signed / repeated webhooks, subscription and coupon redemption after payment, amount mismatch flagged for review, refund permissions and refund effects.
+- Both skip unless `DATABASE_URL_TEST` is set, like `auth.flow.test.ts`.
+
+### Docs
+- Postman: added `GET /payments/bkash/callback` and the SSLCommerz form `POST /payments/callback/:gateway`.
+- Postman: dates in example bodies (lead follow-ups, coupon end, scheduled post, blocked date) are now relative to the run time (`{{inTwoDays}}`, `{{inThreeDays}}`, `{{inThirtyDays}}`, `{{inTwoWeeksDate}}`), so the requests don't go stale. Every example body passes its route's zod schema.
+
+## [0.18.0] — Phase 2 · Part 7a: CMS, blog and sitemap data (2026-12-04)
+
+### Added
+- **Models** (migration `cms_blog`): `Banner`, `HomeSection`, `CmsPage`, `BlogCategory` and `BlogPost`, plus the enums `BannerPlacement`, `HomeSectionType` and `ContentStatus`. Page and post bodies are Markdown. Pages and posts have SEO fields: `metaTitle`, `metaDescription`, `ogImageUrl`, `noIndex`.
+- **`cms` module** (`/api/v1/cms`, managed by super admins and admins):
+  - **Banners:** an image with an optional mobile crop, title, subtitle and an optional button. The button link must be a site path or an `https://` URL.
+    - Placement is the top slider or the middle of the homepage, and a banner can be scheduled.
+    - Admins can reorder banners. Replaced images are deleted from Cloudinary.
+  - **Home sections:** either hand-picked listings in a set order, or a saved search filter that runs when the page loads. Only live listings are shown, and each section shows 4–12.
+    - A saved filter is checked when it's saved: unknown keys are rejected, and unknown brands or vehicle types return a 400 instead of creating an empty section.
+    - The admin view includes a preview of the listings the section would show.
+  - **Pages:** draft or published, an optional footer link, SEO fields, and a slug generated from the title. A duplicate slug returns 409.
+  - **`GET /cms/home` (public):** live banners and sections, cached in Redis for `HOME_CACHE_SECONDS` and cleared on every banner or section change. A section that fails is skipped, so it never breaks the homepage.
+- **`blog` module** (`/api/v1/blog`):
+  - **Posts:**
+    - A cover image, a category, tags (lowercased and de-duplicated), draft or published, featured, and SEO fields.
+    - Reading time is computed from the body, and an empty excerpt is filled in from the body.
+    - A future publish date schedules the post.
+  - **Public list:** search plus category, tag and featured filters. The post page counts one view per reader per 24 hours and shows up to 3 related posts; admins can preview drafts and scheduled posts.
+  - **Admin list:** filters for draft, published and scheduled.
+  - **Categories:** each shows its number of public posts. Deleting a category that still has posts returns 409.
+- **`seo` module** (`/api/v1/seo`): sitemap counts and entries (5,000 per page) covering live listings, active dealers, public posts and published pages that aren't marked noIndex.
+- **Admin changes** to banners, sections, pages, posts and categories are written to the audit log. Publishing is logged as `PUBLISH`.
+- **Demo seed `seedDemoContent`:**
+  - 6 pages (About, Safety tips, FAQ, Contact, Terms, Privacy).
+  - 3 blog categories and 4 posts, one of them scheduled.
+  - 3 generated banner images, and 2 home sections: one hand-picked, one saved filter.
+  - It's idempotent and never overwrites admin edits.
+- **Postman:** CMS, Blog and SEO folders.
+- **Tests:** `tests/cms.rules.test.ts` covers link safety, schedules, validation, markdown helpers, publish rules and sitemap paging.
+
+### Changed
+- **`seedData/sampleDocument.ts`:** the PNG encoder is now exported as `encodeRgbPng`, so the new banner generator can use it. The sample document output is unchanged.
+
+## [0.17.0] — Phase 2 · Part 6a: analytics (2026-12-04)
+
+### Added
+- **`ListingDailyStat` model** (`listing_daily_stats`, migration `analytics_listing_daily_stats`): one row per listing per local day (`TIMEZONE`) with `views`, `saves`, `chats`, `offers` and `testRides`. It stores counts only, never viewer identities. Sales come from `listings.soldAt`.
+- **Engagement events:**
+  - New events `listing.viewed`, `wishlist.added` and `conversation.started`.
+  - `listing.viewed` fires on the same rule as `viewsCount` (once per viewer per 24h, never for the owner).
+  - `events/analyticsHandlers.ts` adds 1 per event with one atomic upsert, including for the existing `offer.created` and `testRide.requested`.
+- **`analytics` module** (`/api/v1/analytics`). Every endpoint takes `?range=7d|30d|90d|12m`; `12m` returns monthly buckets.
+  - `GET /me/overview`: totals with change vs the previous period, conversion rates, a funnel (Views → Saves → Chats → Offers / test rides → Sold), a series, lifetime views and the top 5 listings. For sellers, dealers and dealer managers.
+  - `GET /me/listings`: a per-listing table, searchable, filterable by status, sortable (views, saves, chats, offers, test rides, chat rate, …) and paginated.
+  - `GET /listings/:listingId`: one listing's funnel, series, lifetime counts and the seller's average per listing. Open to the owner, the dealer's managers and admins; anyone else gets 403.
+  - `GET /platform/overview` (admins):
+    - users by role group, active users
+    - listings submitted, approved, sold and expired, sell-through rate, median days to sell, by vehicle type and division
+    - platform-wide engagement
+  - `GET /platform/revenue` (admins): collected, refunded and net, paying users and ARPPU, split by purpose, gateway and plan, plus a series.
+  - `GET /platform/brands` (admins): brands ranked by supply (live, new, sold, median price) and demand (views, saves, chats), paginated.
+- **`npm run analytics:backfill`:** rebuilds saves, chats, opening offers and test rides from existing rows. Safe to run again, because counts only go up. Views can't be backfilled and are tracked from deploy.
+- **Demo seed `seedDemoListingStats`:** 90 days of deterministic view history for the demo seller's and dealer's listings, then the backfill.
+- **Postman:** Analytics folder.
+- **Tests (`tests/analytics.rules.test.ts`):** ranges and monthly buckets, series filling, funnel and rates, sort whitelist, listing access rule, event handlers.
+
+### Changed
+- `withCache`, `dailyCounts`, `utcTimestamp` and `localDay` moved from `dashboard.service.ts` to `helper/statsQuery.ts`, which the dashboard and analytics both use. Dashboard behaviour is unchanged. `dailyCounts` also takes an optional month bucket and upper bound.
+
 ## [0.16.0] — Phase 2 · Part 5a: plans, subscriptions, boosts, payments, coupons and referrals (2026-11-29)
 
 ### Added

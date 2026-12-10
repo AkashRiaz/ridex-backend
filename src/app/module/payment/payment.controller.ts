@@ -34,7 +34,7 @@ const getPaymentGateways = catchAsync(async (_req: Request, res: Response) => {
 
 // same as the reference bkashPaymentCallback: the browser is redirected
 const paymentCallback = catchAsync(async (req: Request, res: Response) => {
-  const redirectURL = await PaymentService.handleCallback(
+  const redirectURL = await PaymentService.paymentCallback(
     req.params.gateway as string,
     req.query,
     req.body ?? {},
@@ -45,7 +45,7 @@ const paymentCallback = catchAsync(async (req: Request, res: Response) => {
 
 // the reference route name and path: GET /payments/bkash/callback?paymentID=&status=
 const bkashPaymentCallback = catchAsync(async (req: Request, res: Response) => {
-  const redirectURL = await PaymentService.handleCallback(
+  const redirectURL = await PaymentService.paymentCallback(
     "bkash",
     req.query,
     {},
@@ -55,7 +55,7 @@ const bkashPaymentCallback = catchAsync(async (req: Request, res: Response) => {
 });
 
 const paymentWebhook = catchAsync(async (req: Request, res: Response) => {
-  const result = await PaymentService.handleWebhook(
+  const result = await PaymentService.paymentWebhook(
     req.params.gateway as string,
     {
       headers: req.headers,

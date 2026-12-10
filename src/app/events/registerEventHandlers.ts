@@ -1,4 +1,5 @@
 import { config } from "../config";
+import { registerAnalyticsHandlers } from "./analyticsHandlers";
 import { TAppEvents, appEvents, safeHandler } from "./appEvents";
 import { registerBillingHandlers } from "./billingHandlers";
 import { registerDealerHandlers } from "./dealerHandlers";
@@ -12,7 +13,8 @@ import { registerTestRideHandlers } from "./testRideHandlers";
 /*
  * Development log for every event, plus the notification handlers
  * (Phase 1 · Part 5), offers, test rides and saved-search alerts
- * financing requests and billing (Phase 2). Social auto-post and analytics handlers subscribe here later.
+ * financing requests, billing and analytics (Phase 2). Social auto-post handlers subscribe here later.
+ * "listing.viewed" is left out of the development log (one line per page view).
  */
 export const registerEventHandlers = () => {
   const events: (keyof TAppEvents)[] = [
@@ -30,6 +32,8 @@ export const registerEventHandlers = () => {
     "verification.approved",
     "verification.rejected",
     "message.created",
+    "conversation.started",
+    "wishlist.added",
     "listing.deleted",
     "offer.created",
     "offer.countered",
@@ -90,4 +94,5 @@ export const registerEventHandlers = () => {
   registerDealerHandlers();
   registerLeadHandlers();
   registerBillingHandlers();
+  registerAnalyticsHandlers();
 };

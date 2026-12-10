@@ -17,19 +17,14 @@ import {
   VerificationStatus,
   VerificationType,
 } from "../../../generated/prisma/enums";
-import { config } from "../../config";
 import { prisma } from "../../lib/prisma";
-import { redisClient } from "../../lib/redis";
 import { RequestUser } from "../../middleware/checkAuth";
 import { getEffectivePlan } from "../../helper/billingContext";
+import { dailyCounts, utcTimestamp, withCache } from "../../helper/statsQuery";
 import { AuditLogService } from "../auditLog/auditLog.service";
 import { PaymentService } from "../payment/payment.service";
 import { SubscriptionService } from "../subscription/subscription.service";
-import {
-  IDailyCountRow,
-  IDashboardRange,
-  IQueueCounts,
-} from "./dashboard.interface";
+import { IDashboardRange, IQueueCounts } from "./dashboard.interface";
 import {
   dashboardCacheKey,
   fillDailySeries,
@@ -51,75 +46,6 @@ const ADMIN_ROLES: Role[] = [Role.SUPER_ADMIN, Role.ADMIN];
 // ============================================
 // Shared building blocks
 // ============================================
-
-/*
- * Cached overviews: read-through Redis cache that never breaks the request.
- */
-const withCache = async <T>(
-  key: string,
-  compute: () => Promise<T>,
-): Promise<T> => {
-  const ttl = config.dashboard_cache_seconds;
-
-  if (ttl > 0) {
-    try {
-      const cached = await redisClient.get(key);
-      if (cached) return JSON.parse(cached) as T;
-    } catch (error) {
-      console.error("Dashboard cache read failed:", error);
-    }
-  }
-
-  const result = await compute();
-
-  if (ttl > 0) {
-    try {
-      await redisClient.set(key, JSON.stringify(result), {
-        expiration: { type: "EX", value: ttl },
-      });
-    } catch (error) {
-      console.error("Dashboard cache write failed:", error);
-    }
-  }
-
-  return result;
-};
-
-/*
- * Date param for raw SQL. Prisma DateTime columns are `timestamp` holding UTC,
- * so the bound instant is converted to a UTC timestamp before comparing.
- */
-const utcTimestamp = (date: Date) =>
-  Prisma.sql`(${date.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
-
-const localDay = (column: Prisma.Sql) =>
-  Prisma.sql`to_char((${column} AT TIME ZONE 'UTC') AT TIME ZONE ${config.timezone}, 'YYYY-MM-DD')`;
-
-/*
- * Rows per local day for one table/column, from the start of the range.
- * `table`, `column` and `join` are fixed identifiers from this file, never user input;
- * values go through bound parameters in `where`.
- */
-const dailyCounts = (
-  range: IDashboardRange,
-  source: {
-    table: string;
-    column: string;
-    join?: Prisma.Sql;
-    where?: Prisma.Sql;
-  },
-) => {
-  const column = Prisma.raw(`t."${source.column}"`);
-
-  return prisma.$queryRaw<IDailyCountRow[]>`
-    SELECT ${localDay(column)} AS day, COUNT(*)::int AS count
-    FROM ${Prisma.raw(source.table)} t
-    ${source.join ?? Prisma.empty}
-    WHERE ${column} >= ${utcTimestamp(range.from)}
-    ${source.where ?? Prisma.empty}
-    GROUP BY 1
-  `;
-};
 
 const previousPeriod = (range: IDashboardRange) => ({
   gte: new Date(range.from.getTime() - range.days * DAY_MS),

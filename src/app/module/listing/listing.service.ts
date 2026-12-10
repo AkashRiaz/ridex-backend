@@ -1195,6 +1195,10 @@ const getListingByIdOrSlug = async (
           UPDATE "listings" SET "viewsCount" = "viewsCount" + 1 WHERE "id" = ${listing.id}
         `;
         listing.viewsCount += 1;
+        appEvents.emit("listing.viewed", {
+          listingId: listing.id,
+          sellerId: listing.sellerId,
+        });
       }
     } catch (error) {
       console.error("View counting failed:", error);

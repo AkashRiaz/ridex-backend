@@ -423,3 +423,24 @@ enum ReferralStatus {
   REWARDED
   REJECTED
 }
+
+// ============================================
+// CMS & blog (Phase 2 · Part 7)
+// ============================================
+
+enum BannerPlacement {
+  // slider at the top of the homepage
+  HOME_TOP
+  // single banner between homepage sections
+  HOME_MIDDLE
+}
+
+enum HomeSectionType {
+  MANUAL
+  QUERY
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+}

@@ -175,6 +175,8 @@ model User {
 
   referredBy Referral? @relation("ReferredBy")
 
+  blogPosts BlogPost[] @relation("BlogPostAuthor")
+
   @@index([email])
   @@index([phone])
   @@index([role])

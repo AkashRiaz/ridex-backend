@@ -32,7 +32,7 @@ export { localMidnightToUtc, toLocalDateKey };
 // ============================================
 
 export const isDashboardRange = (value: unknown): value is TDashboardRangeKey =>
-  typeof value === "string" && value in DASHBOARD_RANGES;
+  typeof value === "string" && Object.hasOwn(DASHBOARD_RANGES, value);
 
 /*
  * ?range=7d|30d|90d → the local days it covers, ending today.

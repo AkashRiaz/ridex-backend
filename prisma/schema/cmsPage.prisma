@@ -1,0 +1,41 @@
+/**
+ * Static pages (About, Terms, Privacy, …) served at /pages/:slug (Phase 2 · Part 7).
+ * body is Markdown; the frontend renders it without raw HTML.
+ */
+model CmsPage {
+  id String @id @default(uuid())
+
+  slug String @unique
+
+  title String
+
+  body String @default("")
+
+  status ContentStatus @default(DRAFT)
+
+  // listed in the site footer when published
+  showInFooter Boolean @default(false)
+
+  sortOrder Int @default(0)
+
+  // ============================================
+  // SEO
+  // ============================================
+
+  metaTitle String?
+
+  metaDescription String?
+
+  ogImageUrl String?
+
+  noIndex Boolean @default(false)
+
+  publishedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@index([status, showInFooter, sortOrder])
+  @@map("cms_pages")
+}

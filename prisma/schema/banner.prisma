@@ -1,0 +1,42 @@
+/**
+ * Homepage banners managed in the CMS (Phase 2 · Part 7).
+ * Shown while isActive and inside the optional startsAt / endsAt window.
+ */
+model Banner {
+  id String @id @default(uuid())
+
+  title String
+
+  subtitle String?
+
+  imageUrl String
+
+  imagePublicId String?
+
+  // optional portrait crop for small screens
+  mobileImageUrl String?
+
+  mobileImagePublicId String?
+
+  ctaLabel String?
+
+  // relative path ("/listings?brand=yamaha") or https:// URL
+  ctaUrl String?
+
+  placement BannerPlacement @default(HOME_TOP)
+
+  sortOrder Int @default(0)
+
+  isActive Boolean @default(true)
+
+  startsAt DateTime?
+
+  endsAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@index([placement, isActive, sortOrder])
+  @@map("banners")
+}

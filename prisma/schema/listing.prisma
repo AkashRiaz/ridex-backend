@@ -127,6 +127,8 @@ model Listing {
 
   invoices Invoice[]
 
+  dailyStats ListingDailyStat[]
+
   @@index([status])
   @@index([featuredUntil])
   @@index([topSearchUntil])

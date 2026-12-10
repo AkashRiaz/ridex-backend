@@ -1,6 +1,7 @@
 import httpStatus from "http-status";
 import { Prisma } from "../../../generated/prisma/client";
 import { ListingStatus } from "../../../generated/prisma/enums";
+import { appEvents } from "../../events/appEvents";
 import { queryBuilder } from "../../helper/queryBuilder";
 import { IQuery } from "../../interfaces";
 import { prisma } from "../../lib/prisma";
@@ -36,6 +37,11 @@ const addToWishlist = async (
 
   try {
     await prisma.wishlistItem.create({ data: { userId, listingId } });
+    appEvents.emit("wishlist.added", {
+      listingId,
+      sellerId: listing.sellerId,
+      userId,
+    });
   } catch (error) {
     // already saved — saving twice is not an error
     if (

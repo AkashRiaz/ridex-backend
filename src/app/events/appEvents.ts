@@ -40,6 +40,10 @@ export type TAppEvents = {
   "listing.priceDropped": TListingRef & { oldPrice: number; newPrice: number };
   "listing.expired": TListingRef;
   "listing.deleted": TListingRef & { deletedById: string };
+  // a new unique view (once per viewer per 24h, never the owner) → analytics
+  "listing.viewed": { listingId: string; sellerId: string };
+  // a buyer saved a listing → analytics
+  "wishlist.added": { listingId: string; sellerId: string; userId: string };
   "review.created": {
     reviewId: string;
     sellerId: string;
@@ -67,6 +71,13 @@ export type TAppEvents = {
     userId: string;
     type: string;
     reason: string;
+  };
+  // a buyer opened a new conversation about a listing → analytics
+  "conversation.started": {
+    conversationId: string;
+    listingId: string;
+    buyerId: string;
+    sellerId: string;
   };
   "message.created": {
     messageId: string;

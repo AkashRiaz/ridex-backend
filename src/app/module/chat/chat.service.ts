@@ -605,6 +605,22 @@ const sendImages = async (
 // Start
 // ============================================
 
+/*
+ * Analytics counts one chat per new conversation.
+ */
+const emitConversationStarted = (conversation: {
+  id: string;
+  listingId: string;
+  buyerId: string;
+  sellerId: string;
+}) =>
+  appEvents.emit("conversation.started", {
+    conversationId: conversation.id,
+    listingId: conversation.listingId,
+    buyerId: conversation.buyerId,
+    sellerId: conversation.sellerId,
+  });
+
 const startConversation = async (
   requestUser: RequestUser,
   payload: IStartConversationPayload,
@@ -698,6 +714,7 @@ const startConversation = async (
       },
       include: conversationInclude,
     });
+    emitConversationStarted(conversation);
   } catch (error) {
     // double-click on "Send": the other request created it first
     if (
@@ -1042,6 +1059,7 @@ const findOrCreateConversation = async (
       },
       include: conversationInclude,
     });
+    emitConversationStarted(conversation);
 
     return { conversation, created: true };
   } catch (error) {
